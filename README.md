@@ -1,0 +1,80 @@
+# Tabibu Server
+
+The main Go backend for the Tabibu healthcare platform.
+
+---
+
+## Requirements
+
+- Go 1.25+
+- PostgreSQL 14+
+- RabbitMQ 3+ (or Kafka 3+)
+- MinIO (or AWS S3)
+
+For local development, Docker is the fastest way to run the external services:
+
+```bash
+# PostgreSQL
+docker run -d --name pg -p 5432:5432 \
+  -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=tabibu \
+  postgres:16
+
+# RabbitMQ
+docker run -d --name rabbitmq -p 5672:5672 rabbitmq:3
+
+# MinIO
+docker run -d --name minio -p 9000:9000 \
+  -e MINIO_ROOT_USER=minioadmin \
+  -e MINIO_ROOT_PASSWORD=minioadmin \
+  minio/minio server /data
+```
+
+---
+
+## Installation
+
+```bash
+git clone <repo-url>
+cd Tabibu-Server
+go mod download
+```
+
+---
+
+## Configuration
+
+Copy the example env file and fill in the values:
+
+```bash
+cp .env.example .env
+```
+
+The minimum required value for a local run is `DB_URL`. All other variables fall back to sensible defaults that match the Docker commands above.
+
+See [.env.example](.env.example) for the full list of variables.
+
+---
+
+## Running
+
+```bash
+go run .
+```
+
+The server starts on `http://localhost:8080` by default.
+
+To change the port:
+
+```bash
+PORT=9090 go run .
+```
+
+---
+
+## Building
+
+```bash
+go build -o tabibu-server .
+./tabibu-server
+```
