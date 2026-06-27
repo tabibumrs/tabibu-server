@@ -6,6 +6,7 @@ import (
 	"github.com/BryanMwangi/pine"
 	"github.com/Nexus-Labs-254/Tabibu-Server/db"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage"
 )
@@ -13,12 +14,13 @@ import (
 // Deps holds every shared resource available to all modules.
 // Each module uses only what it needs.
 type Deps struct {
-	DB     *db.DB
-	Email  notify.EmailSender
-	SMS    notify.SMSSender
-	Push   notify.PushSender
-	Store  storage.ObjectStore
-	Broker broker.Broker
+	DB        *db.DB
+	Email     notify.EmailSender
+	SMS       notify.SMSSender
+	Push      notify.PushSender
+	Store     storage.ObjectStore
+	Broker    broker.Broker
+	NetStatus *netstatus.Monitor
 }
 
 // Module is implemented by every domain module in the system.

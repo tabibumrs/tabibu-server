@@ -196,6 +196,7 @@ Messages that fail after `BROKER_MAX_RETRIES` attempts are automatically dead-le
 
 - **RabbitMQ** → exchange `tabibu.dlq`, routing key = original topic
 - **Kafka** → topic `<original-topic>.dlq`
+- **SQLite** — no dead-letter queue; nacked messages are re-delivered indefinitely until they succeed
 
 Design consumer handlers to be idempotent. Do not assume a message arrives exactly once.
 
@@ -224,6 +225,18 @@ pkg/notify/sms.go          → notify.SMSSender
 pkg/notify/push.go         → notify.PushSender
 pkg/storage/storage.go     → storage.ObjectStore
 ```
+
+### Broker providers
+
+| Provider | `BROKER_PROVIDER` | External service | When to use |
+|---|---|---|---|
+| RabbitMQ | `rabbitmq` | Yes — AMQP server | Multi-server; durable message exchange |
+| Kafka | `kafka` | Yes — Kafka cluster | High-throughput; event-stream workloads |
+| SQLite | `sqlite` | No — uses `DB_SQLITE_PATH` | Single-server; no infra overhead |
+
+The SQLite broker uses the same watermill-sqlite bus as the offline queue (`db.DB.SQLite`).
+Each topic is a pair of tables (`watermill_<topic>` + `watermill_offsets_<topic>`). Because
+SQLite is co-located with the process it is never "offline" — the offline wrapper is not applied.
 
 To add a new provider: implement the interface in `pkg/<pkg>/providers/<name>/`, add a case to
 the relevant factory in `cmd.go`, and document the new env vars in `.env.example`.
@@ -336,3 +349,96 @@ so the cross-module service contract stays in sync.
 | Where do I add a new env var? | `config/config.go` + `.env.example` |
 | Where is the module registered? | `mods` slice in `cmd/cmd.go` |
 | Where is cross-module wiring? | `cmd/cmd.go` only |
+
+---
+
+## 13. Offline resilience
+
+Tabibu is designed to operate in low-connectivity environments. The architecture guarantees:
+
+- **The local Postgres + SQLite pair is always up** (co-located with the server process).
+- **All internet-dependent operations degrade gracefully** when connectivity is lost: email,
+  SMS, push notifications, object storage uploads, and broker publishes are queued locally
+  and replayed **in FIFO order** when the connection is restored.
+
+### How it works
+
+`pkg/netstatus/netstatus.Monitor` wraps `github.com/iamcalledrob/netstatus` and exposes
+`IsOnline() bool`. It is started by `cmd.go` and passed into every provider via `module.Deps`.
+
+`pkg/offline/` is the offline resilience package. It owns a watermill-sqlite bus (FIFO
+queue backed by the always-present `db.DB.SQLite` connection). The key types are:
+
+| Type | Description |
+|---|---|
+| `offline.Queue` | Shared watermill-sqlite bus; create once in `cmd.go` |
+| `offline.EmailQueue` | Implements `notify.EmailSender`; wraps a real sender |
+| `offline.SMSQueue` | Implements `notify.SMSSender` |
+| `offline.PushQueue` | Implements `notify.PushSender` |
+| `offline.BrokerQueue` | Implements `broker.Broker`; only Publish is queued |
+| `offline.StoreQueue` | Implements `storage.ObjectStore`; only Put is queued |
+
+### Provider initialization pattern
+
+Every provider's `New()` accepts `*offline.Queue` and `*netstatus.Monitor` as the last two
+parameters and returns the **interface** type (not the concrete struct):
+
+```go
+// pkg/notify/providers/postal/postal.go
+func New(baseURL, apiKey, from string, q *offline.Queue, mon *netstatus.Monitor) notify.EmailSender {
+    s := &sender{...}
+    if q != nil && mon != nil {
+        return offline.NewEmailQueue(q, s, mon)  // offline-aware wrapper
+    }
+    return s  // direct sender (no offline support)
+}
+```
+
+The factory functions in `cmd.go` pass `offlineQ` and `netmon` through:
+
+```go
+emailSender, err := newEmailSender(ctx, cfg.Email, offlineQ, netmon)
+```
+
+If a provider is never initialised (e.g. SMS is not configured), no queue worker is
+registered for it — no wasted resources.
+
+### Routing rule (every Send/Put/Publish)
+
+```
+if queue not drained OR offline → enqueue (FIFO preserved)
+else → call real provider
+    if call fails AND went offline → enqueue
+    else → propagate error
+```
+
+The `IsDrained` check prevents a newly-online call from jumping the queue ahead of
+messages that arrived during the outage.
+
+### SQLite tables created automatically
+
+| Table | Purpose |
+|---|---|
+| `watermill_offline_email` | Queued email payloads |
+| `watermill_offline_sms` | Queued SMS payloads |
+| `watermill_offline_push` | Queued push notification payloads |
+| `watermill_offline_broker` | Queued broker publish payloads |
+| `watermill_offline_storage` | Queued storage upload metadata |
+| `watermill_offline_poison` | Dead-letter: messages that exceeded `OFFLINE_MAX_RETRIES` |
+
+### File buffering for offline storage uploads
+
+When `StoreQueue.Put` is called while offline, the bytes are written to
+`OFFLINE_STORAGE_DIR/{uuid}_{key}` (created if absent). The SQLite row records the local
+path, key, size, and content type. The handler reads the file, uploads it, and deletes the
+temp file on success. If the temp file is missing on replay the error surfaces via the
+router's retry/poison-queue middleware.
+
+### Relevant env vars
+
+| Var | Default | Description |
+|---|---|---|
+| `DB_SQLITE_PATH` | `./tabibu.db` | Shared file for GORM cache + offline queue |
+| `OFFLINE_STORAGE_DIR` | `./offline-uploads/` | Temp dir for buffered file uploads |
+| `OFFLINE_MAX_RETRIES` | `10` | Attempts before dead-lettering |
+| `OFFLINE_RETRY_INTERVAL` | `60` | Seconds; base of exponential backoff (max 30 min) |

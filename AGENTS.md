@@ -9,7 +9,7 @@ Key rules enforced there:
   never `*patients.Module` (§3, §4).
 - `repo.Repository` is the single source of truth for DB method signatures. `type Service = repo.Repository`
   is a type alias, not a new interface — extending the repo automatically extends the cross-module contract (§4).
-- **No ORM.** Raw SQL via `pgx/v5`. Each repo operation in its own file (§7).
+- **GORM for all database operations.** GORM models are internal to `repo/`; domain types in `models/` carry no GORM tags. Use `WithContext(ctx)` on every query, `Transaction()` for multi-table writes, and `voided bool` for soft deletes — never `DeletedAt` (§7).
 - Topic strings and event payload types are **owned by the publishing module**. Subscribers import them —
   never hardcode topic strings at call sites (§5).
 - Consumer handlers are named `on<Event>`; publish methods are named `Publish<Event>` (§5).

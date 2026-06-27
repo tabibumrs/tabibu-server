@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -16,6 +17,13 @@ type Config struct {
 	Push    PushConfig
 	Storage StorageConfig
 	Broker  BrokerConfig
+	Offline OfflineConfig
+}
+
+type OfflineConfig struct {
+	StorageTempDir string        // OFFLINE_STORAGE_DIR  — local buffer for in-flight uploads
+	MaxRetries     int           // OFFLINE_MAX_RETRIES
+	RetryInterval  time.Duration // OFFLINE_RETRY_INTERVAL (parsed as seconds)
 }
 
 type ServerConfig struct {
@@ -36,6 +44,8 @@ type EmailConfig struct {
 	PostalURL    string
 	PostalAPIKey string
 	SESRegion    string
+	SESAccessKey string
+	SESSecretKey string
 }
 
 type SMSConfig struct {
@@ -51,19 +61,20 @@ type PushConfig struct {
 }
 
 type StorageConfig struct {
-	Provider  string // "minio" | "s3"
-	Endpoint  string // minio only
-	AccessKey string
-	SecretKey string
-	Bucket    string
-	UseSSL    bool
-	Region    string // s3 only
+	Provider      string // "minio" | "s3"
+	Endpoint      string // minio only
+	AccessKey     string
+	SecretKey     string
+	Bucket        string
+	UseSSL        bool
+	Region        string // s3 only
+	MaxUploadSize int
 }
 
 type BrokerConfig struct {
-	Provider   string // "rabbitmq" | "kafka"
-	URL        string // rabbitmq: amqp://..., kafka: comma-separated host:port list
-	MaxRetries int    // max delivery attempts before a message is dead-lettered
+	Provider   string // "rabbitmq" | "kafka" | "sqlite"
+	URL        string // rabbitmq: amqp://..., kafka: comma-separated host:port list (unused for sqlite)
+	MaxRetries int    // max delivery attempts before a message is dead-lettered (unused for sqlite)
 }
 
 func Load() *Config {
@@ -91,6 +102,8 @@ func Load() *Config {
 			PostalURL:    env("POSTAL_URL", ""),
 			PostalAPIKey: env("POSTAL_API_KEY", ""),
 			SESRegion:    env("SES_REGION", "af-south-1"),
+			SESAccessKey: env("SES_ACCESS_KEY", ""),
+			SESSecretKey: env("SES_SECRET_KEY", ""),
 		},
 		SMS: SMSConfig{
 			Provider:         env("SMS_PROVIDER", "twilio"),
@@ -103,18 +116,24 @@ func Load() *Config {
 			ExpoAccessToken: env("EXPO_ACCESS_TOKEN", ""),
 		},
 		Storage: StorageConfig{
-			Provider:  env("STORAGE_PROVIDER", "minio"),
-			Endpoint:  env("STORAGE_ENDPOINT", ""),
-			AccessKey: env("STORAGE_ACCESS_KEY", ""),
-			SecretKey: env("STORAGE_SECRET_KEY", ""),
-			Bucket:    env("STORAGE_BUCKET", "tabibu-files"),
-			UseSSL:    envBool("STORAGE_USE_SSL", false),
-			Region:    env("STORAGE_REGION", "af-south-1"),
+			Provider:      env("STORAGE_PROVIDER", "minio"),
+			Endpoint:      env("STORAGE_ENDPOINT", ""),
+			AccessKey:     env("STORAGE_ACCESS_KEY", ""),
+			SecretKey:     env("STORAGE_SECRET_KEY", ""),
+			Bucket:        env("STORAGE_BUCKET", "tabibu-files"),
+			UseSSL:        envBool("STORAGE_USE_SSL", false),
+			Region:        env("STORAGE_REGION", "af-south-1"),
+			MaxUploadSize: envInt("STORAGE_MAX_UPLOAD_SIZE", 1024*1024*10), // Default 10MB
 		},
 		Broker: BrokerConfig{
 			Provider:   env("BROKER_PROVIDER", "rabbitmq"),
 			URL:        env("BROKER_URL", "amqp://guest:guest@localhost:5672/"),
 			MaxRetries: envInt("BROKER_MAX_RETRIES", 5),
+		},
+		Offline: OfflineConfig{
+			StorageTempDir: env("OFFLINE_STORAGE_DIR", "./offline-uploads/"),
+			MaxRetries:     envInt("OFFLINE_MAX_RETRIES", 10),
+			RetryInterval:  time.Duration(envInt("OFFLINE_RETRY_INTERVAL", 60)) * time.Second,
 		},
 	}
 }

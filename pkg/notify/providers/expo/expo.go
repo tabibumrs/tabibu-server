@@ -6,20 +6,28 @@ import (
 
 	sdk "github.com/oliveroneill/exponent-server-sdk-golang/sdk"
 
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/offline"
 )
 
-type Sender struct {
+type sender struct {
 	client *sdk.PushClient
 }
 
-func New() *Sender {
-	return &Sender{
-		client: sdk.NewPushClient(nil),
+var _ notify.PushSender = (*sender)(nil)
+
+// New returns a PushSender. If q and mon are both non-nil the sender is wrapped
+// in an offline queue that buffers push notifications to SQLite when connectivity is lost.
+func New(q *offline.Queue, mon *netstatus.Monitor) notify.PushSender {
+	s := &sender{client: sdk.NewPushClient(nil)}
+	if q != nil && mon != nil {
+		return offline.NewPushQueue(q, s, mon)
 	}
+	return s
 }
 
-func (s *Sender) Send(ctx context.Context, msg notify.PushMessage) error {
+func (s *sender) Send(ctx context.Context, msg notify.PushMessage) error {
 	token, err := sdk.NewExponentPushToken(msg.Token)
 	if err != nil {
 		return fmt.Errorf("expo: invalid push token: %w", err)
@@ -27,8 +35,8 @@ func (s *Sender) Send(ctx context.Context, msg notify.PushMessage) error {
 
 	data := make(map[string]string, len(msg.Data))
 	for k, v := range msg.Data {
-		if s, ok := v.(string); ok {
-			data[k] = s
+		if str, ok := v.(string); ok {
+			data[k] = str
 		}
 	}
 

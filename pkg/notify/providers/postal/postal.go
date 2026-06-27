@@ -8,23 +8,33 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/offline"
 )
 
-type Sender struct {
+type sender struct {
 	baseURL string
 	apiKey  string
 	from    string
 	client  *http.Client
 }
 
-func New(baseURL, apiKey, from string) *Sender {
-	return &Sender{
+var _ notify.EmailSender = (*sender)(nil)
+
+// New returns an EmailSender. If q and mon are both non-nil the sender is wrapped
+// in an offline queue that buffers emails to SQLite when connectivity is lost.
+func New(baseURL, apiKey, from string, q *offline.Queue, mon *netstatus.Monitor) notify.EmailSender {
+	s := &sender{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		apiKey:  apiKey,
 		from:    from,
 		client:  &http.Client{},
 	}
+	if q != nil && mon != nil {
+		return offline.NewEmailQueue(q, s, mon)
+	}
+	return s
 }
 
 type sendRequest struct {
@@ -44,7 +54,7 @@ type sendResponse struct {
 	} `json:"data"`
 }
 
-func (s *Sender) Send(ctx context.Context, msg notify.EmailMessage) error {
+func (s *sender) Send(ctx context.Context, msg notify.EmailMessage) error {
 	payload := sendRequest{
 		To:        msg.To,
 		CC:        msg.CC,
