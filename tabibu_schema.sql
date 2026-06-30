@@ -61,6 +61,7 @@ CREATE TYPE "public"."sex_enum" AS ENUM ('male', 'female', 'other', 'unknown');
 CREATE TYPE "public"."triage_priority_enum" AS ENUM ('emergency', 'urgent', 'not_urgent');
 CREATE TYPE "public"."visit_status_enum" AS ENUM ('active', 'closed', 'cancelled');
 CREATE TYPE "public"."form_status_enum" AS ENUM ('draft', 'submitted');
+CREATE TYPE "public"."bill_status_enum" AS ENUM ('open', 'partial', 'paid', 'waived', 'cancelled');
 CREATE TYPE "public"."concept_map_type_enum" AS ENUM (
     'SAME-AS',
     'NARROWER-THAN',
@@ -256,7 +257,7 @@ CREATE TABLE "public"."roles" (
     "name" text NOT NULL UNIQUE,
     "role_group" text NOT NULL,
     "description" text,
-    "privilege_id" bigint NOT NULL DEFAULT 0,
+    "privilege_id" bigint NOT NULL UNIQUE DEFAULT 0,
     PRIMARY KEY ("id")
 );
 
@@ -1215,6 +1216,242 @@ CREATE TABLE "public"."form_submissions" (
 CREATE INDEX "form_submissions_ix_patient" ON "public"."form_submissions" ("patient_id", "form_id");
 CREATE INDEX "form_submissions_ix_encounter" ON "public"."form_submissions" ("encounter_id");
 
+-- =============================================================================
+-- 15. Financial records
+-- payment_providers is the registry of all payment providers (cash, M-Pesa,
+-- SHA, private insurers, card, combo). bills are per-visit clinical invoices
+-- derived from orders. transactions are the payment orchestration layer;
+-- payment_events provide an immutable event log (source of truth for state);
+-- payments record settled amounts. The target_resource_id /
+-- target_resource_type pattern is polymorphic — transactions can reference
+-- bills, purchase orders, payroll runs, etc. without schema changes.
+-- No status column on transactions — state is derived from payment_events.
+-- Insurance-specific fields (claim_reference, member_number, preauth_reference)
+-- are surfaced as typed columns for reconciliation queries; everything else
+-- provider-specific lives in payload jsonb.
+-- =============================================================================
+CREATE TABLE "public"."payment_providers" (
+    "provider_name" text NOT NULL,
+    "provider_type" text NOT NULL,
+    "display_name"  text NOT NULL,
+    "is_active"     boolean NOT NULL DEFAULT true,
+    "config"        jsonb NOT NULL DEFAULT '{}'::jsonb,
+    PRIMARY KEY ("provider_name"),
+    CHECK (jsonb_typeof(config) = 'object')
+);
+
+CREATE TABLE "public"."bills" (
+    "id"            bigserial NOT NULL,
+    "bill_number"   text NOT NULL UNIQUE,
+    "patient_id"    uuid NOT NULL,
+    "visit_id"      bigint NOT NULL,
+    "status"        bill_status_enum NOT NULL DEFAULT 'open',
+    "total_amount"  numeric(12,2) NOT NULL DEFAULT 0,
+    "paid_amount"   numeric(12,2) NOT NULL DEFAULT 0,
+    "waived_amount" numeric(12,2) NOT NULL DEFAULT 0,
+    "notes"         text,
+    "created_at"    timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "created_by"    uuid,
+    "updated_at"    timestamptz,
+    "updated_by"    uuid,
+    "voided"        boolean NOT NULL DEFAULT false,
+    "voided_by"     uuid,
+    "date_voided"   timestamptz,
+    "void_reason"   text,
+    PRIMARY KEY ("id")
+);
+-- Indexes
+CREATE INDEX "bills_ix_patient" ON "public"."bills" ("patient_id");
+CREATE INDEX "bills_ix_visit"   ON "public"."bills" ("visit_id");
+CREATE INDEX "bills_ix_status"  ON "public"."bills" ("status");
+
+CREATE TABLE "public"."bill_items" (
+    "id"          bigserial NOT NULL,
+    "bill_id"     bigint NOT NULL,
+    "order_id"    bigint,
+    "description" text NOT NULL,
+    "quantity"    numeric(8,2) NOT NULL DEFAULT 1,
+    "unit_price"  numeric(12,2) NOT NULL,
+    "subtotal"    numeric(12,2) NOT NULL,
+    "discount"    numeric(12,2) NOT NULL DEFAULT 0,
+    "total"       numeric(12,2) NOT NULL,
+    "voided"      boolean NOT NULL DEFAULT false,
+    PRIMARY KEY ("id")
+);
+-- Indexes
+CREATE INDEX "bill_items_ix_bill"  ON "public"."bill_items" ("bill_id");
+CREATE INDEX "bill_items_ix_order" ON "public"."bill_items" ("order_id");
+
+CREATE TABLE "public"."transactions" (
+    "id"                   uuid NOT NULL DEFAULT gen_random_uuid(),
+    "provider"             text NOT NULL,
+    "target_resource_id"   varchar(255) NOT NULL,
+    "target_resource_type" text NOT NULL,
+    "transaction_type"     text NOT NULL,
+    "amount"               numeric(18,2) NOT NULL,
+    "currency"             varchar(3) NOT NULL DEFAULT 'KES',
+    "payload"              jsonb NOT NULL DEFAULT '{}'::jsonb,
+    "claim_reference"      text,
+    "member_number"        text,
+    "preauth_reference"    text,
+    "created_at"           timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at"           timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY ("id"),
+    CHECK (jsonb_typeof(payload) = 'object')
+);
+-- Indexes
+CREATE INDEX "transactions_ix_provider"         ON "public"."transactions" ("provider");
+CREATE INDEX "transactions_ix_target_resource"  ON "public"."transactions" ("target_resource_id", "target_resource_type");
+CREATE INDEX "transactions_ix_transaction_type" ON "public"."transactions" ("transaction_type");
+CREATE INDEX "transactions_ix_claim_reference"  ON "public"."transactions" ("claim_reference");
+
+CREATE TABLE "public"."payment_events" (
+    "id"                 uuid NOT NULL DEFAULT gen_random_uuid(),
+    "transaction_id"     uuid NOT NULL,
+    "target_resource_id" varchar(255) NOT NULL,
+    "event_type"         varchar(50) NOT NULL,
+    "provider"           varchar(50) NOT NULL,
+    "payload"            jsonb NOT NULL DEFAULT '{}'::jsonb,
+    "created_at"         timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY ("id"),
+    CHECK (jsonb_typeof(payload) = 'object')
+);
+-- Indexes
+CREATE INDEX "payment_events_ix_transaction"     ON "public"."payment_events" ("transaction_id");
+CREATE INDEX "payment_events_ix_target_resource" ON "public"."payment_events" ("target_resource_id");
+CREATE INDEX "payment_events_ix_event_type"      ON "public"."payment_events" ("event_type");
+CREATE INDEX "payment_events_ix_provider"        ON "public"."payment_events" ("provider");
+
+CREATE TABLE "public"."payments" (
+    "id"                 uuid NOT NULL DEFAULT gen_random_uuid(),
+    "transaction_id"     uuid NOT NULL,
+    "target_resource_id" varchar(255) NOT NULL,
+    "provider"           varchar(50) NOT NULL,
+    "amount"             numeric(18,2) NOT NULL,
+    "currency"           varchar(3) NOT NULL DEFAULT 'KES',
+    "status"             varchar(50) NOT NULL,
+    "created_at"         timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at"         timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY ("id")
+);
+-- Indexes
+CREATE INDEX "payments_ix_transaction"     ON "public"."payments" ("transaction_id");
+CREATE INDEX "payments_ix_target_resource" ON "public"."payments" ("target_resource_id");
+CREATE INDEX "payments_ix_provider"        ON "public"."payments" ("provider");
+
+-- =============================================================================
+-- 16. Notifications
+-- notifications is the content record (one per notification event, shared
+-- across all recipients). notification_targets fans out to each recipient;
+-- person-anchored to cover both staff (with user accounts) and patients (who
+-- may not have one). notification_deliveries records each per-channel dispatch
+-- attempt — push, email, or SMS — with provider and delivery status.
+-- push_notification_data holds Expo push tokens per user device session,
+-- supporting multi-device login. Channel, provider, and status are
+-- application-defined text — vocabulary extends without DB migration.
+-- payload carries routing intent under payload.action for UI navigation.
+-- deleted boolean enables background cleanup of records older than 6 months.
+-- =============================================================================
+CREATE TABLE "public"."notifications" (
+    "id"                   uuid NOT NULL DEFAULT gen_random_uuid(),
+    "notification_type"    text NOT NULL,
+    "title"                varchar(255) NOT NULL,
+    "body"                 varchar(255) NOT NULL,
+    "payload"              jsonb NOT NULL DEFAULT '{}'::jsonb,
+    "image_url"            text,
+    "target_resource_id"   varchar(255),
+    "target_resource_type" text,
+    "deleted"              boolean NOT NULL DEFAULT false,
+    "created_at"           timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY ("id"),
+    CHECK (jsonb_typeof(payload) = 'object')
+);
+-- Indexes
+CREATE INDEX "notifications_ix_type"            ON "public"."notifications" ("notification_type");
+CREATE INDEX "notifications_ix_target_resource" ON "public"."notifications" ("target_resource_id", "target_resource_type");
+CREATE INDEX "notifications_ix_deleted"         ON "public"."notifications" ("deleted");
+
+CREATE TABLE "public"."notification_targets" (
+    "id"              uuid NOT NULL DEFAULT gen_random_uuid(),
+    "notification_id" uuid NOT NULL,
+    "person_id"       uuid NOT NULL,
+    "is_read"         boolean NOT NULL DEFAULT false,
+    "read_at"         timestamptz,
+    "created_at"      timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "deleted_at"      timestamptz,
+    PRIMARY KEY ("id")
+);
+-- Indexes
+CREATE INDEX "notification_targets_ix_notification" ON "public"."notification_targets" ("notification_id");
+CREATE INDEX "notification_targets_ix_person"       ON "public"."notification_targets" ("person_id");
+CREATE INDEX "notification_targets_ix_is_read"      ON "public"."notification_targets" ("is_read");
+
+CREATE TABLE "public"."notification_deliveries" (
+    "id"                     uuid NOT NULL DEFAULT gen_random_uuid(),
+    "notification_target_id" uuid NOT NULL,
+    "channel"                text NOT NULL,
+    "provider"               text NOT NULL,
+    "status"                 text NOT NULL DEFAULT 'pending',
+    "sent_at"                timestamptz,
+    "delivered_at"           timestamptz,
+    "failed_at"              timestamptz,
+    "failure_reason"         text,
+    "payload"                jsonb NOT NULL DEFAULT '{}'::jsonb,
+    "created_at"             timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY ("id"),
+    CHECK (jsonb_typeof(payload) = 'object')
+);
+-- Indexes
+CREATE INDEX "notification_deliveries_ix_target"   ON "public"."notification_deliveries" ("notification_target_id");
+CREATE INDEX "notification_deliveries_ix_channel"  ON "public"."notification_deliveries" ("channel");
+CREATE INDEX "notification_deliveries_ix_provider" ON "public"."notification_deliveries" ("provider");
+CREATE INDEX "notification_deliveries_ix_status"   ON "public"."notification_deliveries" ("status");
+
+CREATE TABLE "public"."push_notification_data" (
+    "id"          uuid NOT NULL DEFAULT gen_random_uuid(),
+    "person_id"   uuid NOT NULL,
+    "push_token"  text NOT NULL,
+    "device_id"   text,
+    "device_name" text,
+    "provider"    text NOT NULL DEFAULT 'expo',
+    "created_at"  timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at"  timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY ("id")
+);
+-- Indexes
+CREATE INDEX "push_notification_data_ix_person"   ON "public"."push_notification_data" ("person_id");
+CREATE INDEX "push_notification_data_ix_device" ON "public"."push_notification_data" ("device_id");
+CREATE INDEX "push_notification_data_ix_token"  ON "public"."push_notification_data" ("push_token");
+
+-- =============================================================================
+-- Generic record-level access control. roles/role_privileges answer "who can
+-- do what"; these two tables answer an orthogonal question, "which specific
+-- rows are visible", and apply uniformly to any table via (resource_table,
+-- resource_id) rather than a per-table restricted flag. resource_id is text
+-- since the underlying PK type varies (uuid for patients, bigint for orders,
+-- etc.) — no FK on resource_id itself since it's polymorphic.
+-- =============================================================================
+CREATE TABLE "public"."restricted_resources" (
+    "id"             bigserial NOT NULL,
+    "resource_table" text NOT NULL,
+    "resource_id"    text NOT NULL,
+    "restricted_by"  uuid NOT NULL,
+    "created_at"     timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY ("id"),
+    UNIQUE ("resource_table", "resource_id")
+);
+
+CREATE TABLE "public"."resource_access_grants" (
+    "id"             bigserial NOT NULL,
+    "resource_table" text NOT NULL,
+    "resource_id"    text NOT NULL,
+    "user_id"        uuid NOT NULL,
+    "granted_by"     uuid NOT NULL,
+    "created_at"     timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY ("id"),
+    UNIQUE ("resource_table", "resource_id", "user_id")
+);
+
 -- Foreign key constraints
 -- Schema: public
 ALTER TABLE "public"."admissions" ADD CONSTRAINT "fk_admissions_bed_id_beds_id" FOREIGN KEY("bed_id") REFERENCES "public"."beds"("id");
@@ -1437,6 +1674,23 @@ ALTER TABLE "public"."form_submissions" ADD CONSTRAINT "fk_form_submissions_void
 ALTER TABLE "public"."obs" ADD CONSTRAINT "fk_obs_form_submission_id_form_submissions_id" FOREIGN KEY("form_submission_id") REFERENCES "public"."form_submissions"("id");
 ALTER TABLE "public"."obs" ADD CONSTRAINT "fk_obs_form_field_id_form_fields_id" FOREIGN KEY("form_field_id") REFERENCES "public"."form_fields"("id");
 ALTER TABLE "public"."obs" ADD CONSTRAINT "fk_obs_signer_person_id_persons_id" FOREIGN KEY("signer_person_id") REFERENCES "public"."persons"("id");
+ALTER TABLE "public"."bills" ADD CONSTRAINT "fk_bills_patient_id_patients_id" FOREIGN KEY("patient_id") REFERENCES "public"."patients"("id");
+ALTER TABLE "public"."bills" ADD CONSTRAINT "fk_bills_visit_id_visits_id" FOREIGN KEY("visit_id") REFERENCES "public"."visits"("id");
+ALTER TABLE "public"."bills" ADD CONSTRAINT "fk_bills_created_by_users_id" FOREIGN KEY("created_by") REFERENCES "public"."users"("id");
+ALTER TABLE "public"."bills" ADD CONSTRAINT "fk_bills_updated_by_users_id" FOREIGN KEY("updated_by") REFERENCES "public"."users"("id");
+ALTER TABLE "public"."bills" ADD CONSTRAINT "fk_bills_voided_by_users_id" FOREIGN KEY("voided_by") REFERENCES "public"."users"("id");
+ALTER TABLE "public"."bill_items" ADD CONSTRAINT "fk_bill_items_bill_id_bills_id" FOREIGN KEY("bill_id") REFERENCES "public"."bills"("id");
+ALTER TABLE "public"."bill_items" ADD CONSTRAINT "fk_bill_items_order_id_orders_id" FOREIGN KEY("order_id") REFERENCES "public"."orders"("id");
+ALTER TABLE "public"."transactions" ADD CONSTRAINT "fk_transactions_provider_payment_providers_provider_name" FOREIGN KEY("provider") REFERENCES "public"."payment_providers"("provider_name");
+ALTER TABLE "public"."payment_events" ADD CONSTRAINT "fk_payment_events_transaction_id_transactions_id" FOREIGN KEY("transaction_id") REFERENCES "public"."transactions"("id");
+ALTER TABLE "public"."payments" ADD CONSTRAINT "fk_payments_transaction_id_transactions_id" FOREIGN KEY("transaction_id") REFERENCES "public"."transactions"("id");
+ALTER TABLE "public"."notification_targets" ADD CONSTRAINT "fk_notification_targets_notification_id_notifications_id" FOREIGN KEY("notification_id") REFERENCES "public"."notifications"("id");
+ALTER TABLE "public"."notification_targets" ADD CONSTRAINT "fk_notification_targets_person_id_persons_id" FOREIGN KEY("person_id") REFERENCES "public"."persons"("id");
+ALTER TABLE "public"."notification_deliveries" ADD CONSTRAINT "fk_notification_deliveries_target_id_notification_targets_id" FOREIGN KEY("notification_target_id") REFERENCES "public"."notification_targets"("id");
+ALTER TABLE "public"."push_notification_data" ADD CONSTRAINT "fk_push_notification_data_person_id_persons_id" FOREIGN KEY("person_id") REFERENCES "public"."persons"("id");
+ALTER TABLE "public"."restricted_resources" ADD CONSTRAINT "fk_restricted_resources_restricted_by_users_id" FOREIGN KEY("restricted_by") REFERENCES "public"."users"("id");
+ALTER TABLE "public"."resource_access_grants" ADD CONSTRAINT "fk_resource_access_grants_user_id_users_id" FOREIGN KEY("user_id") REFERENCES "public"."users"("id");
+ALTER TABLE "public"."resource_access_grants" ADD CONSTRAINT "fk_resource_access_grants_granted_by_users_id" FOREIGN KEY("granted_by") REFERENCES "public"."users"("id");
 -- =============================================================================
 -- How the generic model expresses each department (no DDL required):
 --   LAB    : orderable(concept class 'LabTest', dept=Laboratory). order -> obs

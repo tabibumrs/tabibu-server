@@ -8,7 +8,7 @@ import (
 )
 
 func (r *Repo) GetPatient(ctx context.Context, id string) (models.Patient, error) {
-	var p patientModel
+	var p models.Patient
 	err := r.db.WithContext(ctx).
 		Preload("Person").
 		Where("patients.id = ? AND patients.voided = false", id).
@@ -16,5 +16,5 @@ func (r *Repo) GetPatient(ctx context.Context, id string) (models.Patient, error
 	if err != nil {
 		return models.Patient{}, fmt.Errorf("patients: get: %w", err)
 	}
-	return toPatient(p, p.Person), nil
+	return p, nil
 }

@@ -1,0 +1,37 @@
+package middlewares
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/BryanMwangi/pine"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
+)
+
+const claimsKey = "user"
+
+// Authenticate validates the Authorization: Bearer <token> header and stores
+// the parsed claims via Ctx.Locals for downstream handlers and middleware.
+func Authenticate(secret string) pine.Middleware {
+	return func(next pine.Handler) pine.Handler {
+		return func(c *pine.Ctx) error {
+			tokenStr := strings.TrimPrefix(c.Header("Authorization"), "Bearer ")
+			if tokenStr == "" {
+				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "missing token"})
+			}
+			claims, err := auth.ParseToken(tokenStr, secret)
+			if err != nil {
+				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid token"})
+			}
+			c.Locals(claimsKey, claims)
+			return next(c)
+		}
+	}
+}
+
+// CurrentUser reads the claims set by Authenticate. Handlers use this instead
+// of repeating the Locals key + type assertion everywhere.
+func CurrentUser(c *pine.Ctx) (auth.Claims, bool) {
+	claims, ok := c.Locals(claimsKey).(auth.Claims)
+	return claims, ok
+}

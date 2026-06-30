@@ -1,0 +1,182 @@
+package models
+
+import "time"
+
+// GORM tags are present on these domain models because each one maps 1:1 to its
+// DB table with no transformation needed (§13 of design.md).
+
+type Visit struct {
+	ID           int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID    string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	VisitTypeID  int        `json:"visit_type_id" gorm:"column:visit_type_id"`
+	CareSetting  string     `json:"care_setting" gorm:"column:care_setting"`
+	Status       string     `json:"status" gorm:"column:status"`
+	DepartmentID *int64     `json:"department_id,omitempty" gorm:"column:department_id"`
+	PaymentType  *string    `json:"payment_type,omitempty" gorm:"column:payment_type"`
+	DateStarted  time.Time  `json:"date_started" gorm:"column:date_started;autoCreateTime"`
+	DateStopped  *time.Time `json:"date_stopped,omitempty" gorm:"column:date_stopped"`
+	CreatedAt    time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided       bool       `json:"voided" gorm:"column:voided"`
+}
+
+func (Visit) TableName() string { return "visits" }
+
+type VisitType struct {
+	ID          int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Name        string  `json:"name" gorm:"column:name"`
+	Description *string `json:"description,omitempty" gorm:"column:description"`
+	Retired     bool    `json:"retired" gorm:"column:retired"`
+}
+
+func (VisitType) TableName() string { return "visit_types" }
+
+type Encounter struct {
+	ID                int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	VisitID           int64      `json:"visit_id" gorm:"column:visit_id"`
+	PatientID         string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	EncounterTypeID   int        `json:"encounter_type_id" gorm:"column:encounter_type_id"`
+	DepartmentID      *int64     `json:"department_id,omitempty" gorm:"column:department_id"`
+	StationID         *int64     `json:"station_id,omitempty" gorm:"column:station_id"`
+	Status            string     `json:"status" gorm:"column:status"`
+	EncounterDatetime time.Time  `json:"encounter_datetime" gorm:"column:encounter_datetime;autoCreateTime"`
+	EndedAt           *time.Time `json:"ended_at,omitempty" gorm:"column:ended_at"`
+	ChiefComplaint    *string    `json:"chief_complaint,omitempty" gorm:"column:chief_complaint"`
+	Summary           *string    `json:"summary,omitempty" gorm:"column:summary"`
+	CreatedAt         time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided            bool       `json:"voided" gorm:"column:voided"`
+}
+
+func (Encounter) TableName() string { return "encounters" }
+
+type EncounterType struct {
+	ID          int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Name        string  `json:"name" gorm:"column:name"`
+	Description *string `json:"description,omitempty" gorm:"column:description"`
+	Retired     bool    `json:"retired" gorm:"column:retired"`
+}
+
+func (EncounterType) TableName() string { return "encounter_types" }
+
+type EncounterRole struct {
+	ID      int    `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Name    string `json:"name" gorm:"column:name"`
+	Retired bool   `json:"retired" gorm:"column:retired"`
+}
+
+func (EncounterRole) TableName() string { return "encounter_roles" }
+
+type EncounterProvider struct {
+	ID              int64  `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	EncounterID     int64  `json:"encounter_id" gorm:"column:encounter_id"`
+	StaffID         string `json:"staff_id" gorm:"column:staff_id;type:uuid"`
+	EncounterRoleID int    `json:"encounter_role_id" gorm:"column:encounter_role_id"`
+	Voided          bool   `json:"voided" gorm:"column:voided"`
+}
+
+func (EncounterProvider) TableName() string { return "encounter_provider" }
+
+type EncounterDiagnosis struct {
+	ID                int64     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	EncounterID       int64     `json:"encounter_id" gorm:"column:encounter_id"`
+	PatientID         string    `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	ConditionID       *int64    `json:"condition_id,omitempty" gorm:"column:condition_id"`
+	DiagnosisConcept  *int      `json:"diagnosis_concept,omitempty" gorm:"column:diagnosis_concept"`
+	DiagnosisNonCoded *string   `json:"diagnosis_non_coded,omitempty" gorm:"column:diagnosis_non_coded"`
+	Certainty         string    `json:"certainty" gorm:"column:certainty"`
+	Rank              string    `json:"rank" gorm:"column:rank"`
+	Severity          *string   `json:"severity,omitempty" gorm:"column:severity"`
+	DiagnosedBy       *string   `json:"diagnosed_by,omitempty" gorm:"column:diagnosed_by;type:uuid"`
+	DiagnosedAt       time.Time `json:"diagnosed_at" gorm:"column:diagnosed_at;autoCreateTime"`
+	CreatedAt         time.Time `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided            bool      `json:"voided" gorm:"column:voided"`
+}
+
+func (EncounterDiagnosis) TableName() string { return "encounter_diagnosis" }
+
+type Appointment struct {
+	ID            int64     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID     string    `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	DepartmentID  int64     `json:"department_id" gorm:"column:department_id"`
+	StaffID       *string   `json:"staff_id,omitempty" gorm:"column:staff_id;type:uuid"`
+	ScheduledAt   time.Time `json:"scheduled_at" gorm:"column:scheduled_at"`
+	DurationMins  int       `json:"duration_mins" gorm:"column:duration_mins"`
+	Status        string    `json:"status" gorm:"column:status"`
+	BookingOrigin *string   `json:"booking_origin,omitempty" gorm:"column:booking_origin"`
+	CreatedAt     time.Time `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided        bool      `json:"voided" gorm:"column:voided"`
+}
+
+func (Appointment) TableName() string { return "appointments" }
+
+type CareEpisode struct {
+	ID               int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID        string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	ConditionConcept *int       `json:"condition_concept,omitempty" gorm:"column:condition_concept"`
+	EpisodeNumber    *string    `json:"episode_number,omitempty" gorm:"column:episode_number"`
+	Status           string     `json:"status" gorm:"column:status"`
+	TreatmentGoal    *string    `json:"treatment_goal,omitempty" gorm:"column:treatment_goal"`
+	CarePlan         *string    `json:"care_plan,omitempty" gorm:"column:care_plan"`
+	LeadStaffID      *string    `json:"lead_staff_id,omitempty" gorm:"column:lead_staff_id;type:uuid"`
+	DepartmentID     *int64     `json:"department_id,omitempty" gorm:"column:department_id"`
+	StartedAt        *time.Time `json:"started_at,omitempty" gorm:"column:started_at"`
+	TargetCompletion *time.Time `json:"target_completion,omitempty" gorm:"column:target_completion"`
+	CompletedAt      *time.Time `json:"completed_at,omitempty" gorm:"column:completed_at"`
+	OutcomeSummary   *string    `json:"outcome_summary,omitempty" gorm:"column:outcome_summary"`
+	ConditionID      *int64     `json:"condition_id,omitempty" gorm:"column:condition_id"`
+	CreatedAt        time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided           bool       `json:"voided" gorm:"column:voided"`
+}
+
+func (CareEpisode) TableName() string { return "care_episode" }
+
+type Admission struct {
+	ID            int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID     string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	VisitID       *int64     `json:"visit_id,omitempty" gorm:"column:visit_id"`
+	WardID        int64      `json:"ward_id" gorm:"column:ward_id"`
+	BedID         *int64     `json:"bed_id,omitempty" gorm:"column:bed_id"`
+	DiagnosisID   *int64     `json:"diagnosis_id,omitempty" gorm:"column:diagnosis_id"`
+	AdmissionDate time.Time  `json:"admission_date" gorm:"column:admission_date;autoCreateTime"`
+	DischargeDate *time.Time `json:"discharge_date,omitempty" gorm:"column:discharge_date"`
+	Discharged    bool       `json:"discharged" gorm:"column:discharged"`
+	AdmittedBy    *string    `json:"admitted_by,omitempty" gorm:"column:admitted_by;type:uuid"`
+	PaymentType   string     `json:"payment_type" gorm:"column:payment_type"`
+	CreatedAt     time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided        bool       `json:"voided" gorm:"column:voided"`
+}
+
+func (Admission) TableName() string { return "admissions" }
+
+type Ward struct {
+	ID           int64  `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Name         string `json:"name" gorm:"column:name"`
+	DepartmentID int64  `json:"department_id" gorm:"column:department_id"`
+	BedCount     int    `json:"bed_count" gorm:"column:bed_count"`
+	Retired      bool   `json:"retired" gorm:"column:retired"`
+}
+
+func (Ward) TableName() string { return "wards" }
+
+type Bed struct {
+	ID         int64   `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	WardID     int64   `json:"ward_id" gorm:"column:ward_id"`
+	BedNumber  string  `json:"bed_number" gorm:"column:bed_number"`
+	BedType    *string `json:"bed_type,omitempty" gorm:"column:bed_type"`
+	IsOccupied bool    `json:"is_occupied" gorm:"column:is_occupied"`
+}
+
+func (Bed) TableName() string { return "beds" }
+
+type Visitor struct {
+	ID                 string    `json:"id" gorm:"primaryKey;column:id;type:uuid"`
+	AdmissionID        int64     `json:"admission_id" gorm:"column:admission_id"`
+	Name               string    `json:"name" gorm:"column:name"`
+	RelationshipTypeID *int      `json:"relationship_type_id,omitempty" gorm:"column:relationship_type_id"`
+	PhoneNumber        *string   `json:"phone_number,omitempty" gorm:"column:phone_number"`
+	Email              *string   `json:"email,omitempty" gorm:"column:email"`
+	IdentifierTypeID   *int      `json:"identifier_type_id,omitempty" gorm:"column:identifier_type_id"`
+	IdentifierNumber   *string   `json:"identifier_number,omitempty" gorm:"column:identifier_number"`
+	CreatedAt          time.Time `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+}
+
+func (Visitor) TableName() string { return "visitors" }

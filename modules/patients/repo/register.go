@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/models"
+	personsmodels "github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/models"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -27,25 +28,38 @@ func (r *Repo) Register(ctx context.Context, req models.RegisterRequest) (models
 		bloodGroup = &req.BloodGroup
 	}
 
-	person := personModel{
-		ID:         id,
-		GivenName:  req.GivenName,
-		MiddleName: req.MiddleName,
-		FamilyName: req.FamilyName,
-		Salutation: req.Salutation,
-		Sex:        req.Sex,
-		Birthdate:  birthdate,
-		Phone:      req.Phone,
-		AltPhone:   req.AltPhone,
-		Email:      req.Email,
+	var primaryPhone, altPhone, email *string
+	if req.Phone != "" {
+		primaryPhone = &req.Phone
 	}
-	patient := patientModel{
-		ID:         id,
-		BloodGroup: bloodGroup,
+	if req.AltPhone != "" {
+		altPhone = &req.AltPhone
+	}
+	if req.Email != "" {
+		email = &req.Email
+	}
+
+	patient := models.Patient{
+		ID:            id,
+		BloodGroup:    bloodGroup,
+		AllergyStatus: req.AllergyStatus,
+		Person: personsmodels.Person{
+			ID:                 id,
+			GivenName:          req.GivenName,
+			MiddleName:         req.MiddleName,
+			FamilyName:         req.FamilyName,
+			Salutation:         req.Salutation,
+			Sex:                req.Sex,
+			Birthdate:          birthdate,
+			BirthdateEstimated: req.BirthdateEstimated,
+			PrimaryPhone:       primaryPhone,
+			AltPhone:           altPhone,
+			Email:              email,
+		},
 	}
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&person).Error; err != nil {
+		if err := tx.Create(&patient.Person).Error; err != nil {
 			return fmt.Errorf("patients: register: insert person: %w", err)
 		}
 		// Omit("Person") prevents GORM from re-inserting the association row
@@ -58,5 +72,5 @@ func (r *Repo) Register(ctx context.Context, req models.RegisterRequest) (models
 		return models.Patient{}, err
 	}
 
-	return toPatient(patient, person), nil
+	return patient, nil
 }

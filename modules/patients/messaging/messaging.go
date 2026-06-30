@@ -25,12 +25,20 @@ func New(b broker.Broker, email notify.EmailSender, sms notify.SMSSender) *Manag
 // publishes it on TopicPatientRegistered. Called by the handler after a successful
 // DB write — broker.Publish is sub-millisecond so it runs inline.
 func (m *Manager) PublishPatientRegistered(ctx context.Context, p models.Patient) error {
+	var phone, email string
+	if p.Person.PrimaryPhone != nil {
+		phone = *p.Person.PrimaryPhone
+	}
+	if p.Person.Email != nil {
+		email = *p.Person.Email
+	}
+
 	event := PatientRegisteredEvent{
 		PatientID:    p.ID,
-		GivenName:    p.GivenName,
-		FamilyName:   p.FamilyName,
-		Phone:        p.Phone,
-		Email:        p.Email,
+		GivenName:    p.Person.GivenName,
+		FamilyName:   p.Person.FamilyName,
+		Phone:        phone,
+		Email:        email,
 		RegisteredAt: time.Now().UTC(),
 	}
 

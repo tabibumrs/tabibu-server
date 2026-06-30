@@ -1,0 +1,16 @@
+You have {{len .Notifications}} unread notification{{if gt (len .Notifications) 1}}s{{end}}
+
+The following notification{{if gt (len .Notifications) 1}}s were{{else}} was{{end}} sent to you but {{if gt (len .Notifications) 1}}have{{else}}has{{end}} not been read yet.
+
+---
+{{range .Notifications}}
+{{.Title}}
+{{.Body}}
+Sent: {{.SentAt.Format "Jan 2, 2006 at 3:04 PM"}}
+{{if .Action}}
+To view, open the Tabibu app and navigate to {{.Action.Module}}.
+{{end}}
+---
+{{end}}
+
+You are receiving this email because these notifications were sent to you more than 12 hours ago and have not been read. To stop receiving these reminders, open the notifications in the Tabibu app.

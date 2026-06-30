@@ -96,7 +96,7 @@ for _, mod := range mods {
 
 | Layer | Holds | Does |
 |---|---|---|
-| `<domain>.go` | `repo.Repository` + `*messaging.Manager` | Wires dependencies, exposes `Service()`, registers routes and subscriptions |
+| `<domain>.go` | embeds `repo.Repository`; holds `*messaging.Manager` | Wires dependencies, exposes `Service()`, registers routes and subscriptions |
 | `handlers/` | `repo.Repository` + `*messaging.Manager` | HTTP in/out, calls repo for data, calls messaging to publish |
 | `repo/` | `*db.DB` | SQL only — no HTTP, no broker |
 | `messaging/` | `broker.Broker`, `notify.*Sender` | Publish + subscribe logic, topic constants, event types |
@@ -123,15 +123,30 @@ Never put multiple SQL operations in a single file just to group them by table.
 
 ### Cross-module service interface
 
-The module entry file exposes a type alias so consumers hold one interface with no duplication:
+The module entry file exposes a type alias so consumers hold one interface with no duplication.
+`Module` **embeds** `repo.Repository` — all methods are promoted automatically. Never add manual
+wrapper methods that delegate to the repo; they duplicate the contract that embedding already
+provides for free.
 
 ```go
 // patients/patients.go
 type Service = repo.Repository   // alias, not a new interface
 
-var _ Service = (*Module)(nil)   // Module itself implements all repo methods
+type Module struct {
+    repo.Repository               // embedded — all repo methods promoted onto Module
+    messaging *messaging.Manager
+}
 
-func (m *Module) Service() Service { return m.repo }
+var _ Service = (*Module)(nil)   // compile-time guard: embedding satisfies the alias
+
+func New(deps module.Deps) *Module {
+    return &Module{
+        Repository: repo.New(deps.DB),
+        messaging:  messaging.New(deps.Broker, deps.Email, deps.SMS),
+    }
+}
+
+func (m *Module) Service() Service { return m.Repository }
 ```
 
 A consuming module in `cmd.go`:
@@ -248,10 +263,19 @@ the relevant factory in `cmd.go`, and document the new env vars in `.env.example
 - **GORM + `*gorm.DB`** — all queries go through GORM. No raw `pgx` calls in repo code.
 - **Always use `WithContext`** — `r.db.WithContext(ctx)` on every query to propagate deadlines
   and cancellation.
-- **GORM models are private to `repo/`** — define them in `repo/models.go` (unexported structs
-  with `gorm:"..."` tags and a `TableName()` method). Domain types in `models/` carry no GORM tags.
-- **Map GORM ↔ domain** with a `toX()` helper at the bottom of `repo/models.go`. Handlers and
-  services only ever see domain types.
+- **GORM models live where the mapping complexity demands it:**
+  - **1:1 with a table, no transformation** (the common case — most domain types map directly
+    onto a single table): put `gorm:"..."` tags and a `TableName()` method **directly on the
+    domain struct** in `models/`. One struct, one file, no duplication. This is the default —
+    see `modules/notifications/models/notifications.go` or `modules/persons/models/models.go`.
+  - **Projection/transformation across tables** (a domain type that joins or reshapes more than
+    one table, e.g. `patients.Patient` combining `persons` + `patients`): keep GORM models
+    private to `repo/models.go` (exported structs, e.g. `PersonModel`, `PatientModel` — exported
+    so other modules' repos can reference them for joins) with a `TableName()` method, plus an
+    exported `ToX(m XModel) models.X` converter at the bottom of the file. Domain types in
+    `models/` stay GORM-tag-free in this case.
+- Handlers and services only ever see domain types either way — the GORM tags on a 1:1 domain
+  struct don't leak into the HTTP layer, they just avoid a redundant mirror struct.
 - **Transactions** — `r.db.Transaction(func(tx *gorm.DB) error {...})`. No manual Begin/Commit.
 - **Soft deletes** — the schema uses a `voided bool` column. Filter with
   `WHERE voided = false`; do **not** use GORM's built-in `DeletedAt` soft-delete.
@@ -331,8 +355,9 @@ the relevant factory in `cmd.go`, and document the new env vars in `.env.example
 3. Add the handler function to `handlers/` (e.g. `handlers/patch_handlers.go`).
 4. Register the route in `RegisterRoutes`.
 
-Never add methods to `Module` directly for data operations — they must go through `repo.Repository`
-so the cross-module service contract stays in sync.
+Never add methods to `Module` directly for data operations. `Module` embeds `repo.Repository`,
+so all repo methods are already promoted onto it. A manual wrapper that delegates to the embedded
+field is always redundant and must not be written.
 
 ---
 
@@ -342,7 +367,7 @@ so the cross-module service contract stays in sync.
 |---|---|
 | Where are domain types? | `modules/<name>/models/` |
 | Where are DB operations? | `modules/<name>/repo/` |
-| Where are GORM models? | `modules/<name>/repo/models.go` (unexported) |
+| Where are GORM models? | On the domain struct in `models/` if it's 1:1 with a table (§7); in `modules/<name>/repo/models.go` (exported) only if the domain type is a cross-table projection |
 | Where are topic strings? | `modules/<name>/messaging/constants.go` in the **publishing** module |
 | Where are event payloads? | `modules/<name>/messaging/events.go` in the **publishing** module |
 | Where do I add a provider? | `pkg/<pkg>/providers/<name>/` + a case in `cmd.go` |
@@ -352,7 +377,142 @@ so the cross-module service contract stays in sync.
 
 ---
 
-## 13. Offline resilience
+## 13. Notifications module
+
+### Transient vs persistent notifications
+
+Not all notifications belong in the database. The distinction:
+
+| Kind | Example | How to send |
+|---|---|---|
+| **Transient** | OTP codes, welcome emails, password-reset links | Call `notify.*Sender` directly from the module's messaging manager |
+| **Persistent** | Appointment reminders, lab results, prescription updates | Publish `NotificationRequest` on `notifications.send`; the notifications module records + dispatches |
+
+Transient notifications are fire-and-forget: no DB record, no delivery tracking, no
+read/unread state. Persistent notifications appear in the patient/staff notification
+centre and are tracked per-recipient and per-channel.
+
+### Schema overview
+
+| Table | Purpose |
+|---|---|
+| `notifications` | Content record — one row per event, shared across recipients |
+| `notification_targets` | Fan-out — one row per recipient (`person_id`) |
+| `notification_deliveries` | One row per channel dispatch attempt (push / email / SMS) |
+| `push_notification_data` | Expo push tokens; one row per logged-in device per person |
+
+`notification_targets` uses `person_id` (not `user_id`) so both patients and staff
+receive notifications without requiring a user account.
+
+`channel`, `provider`, and `status` on `notification_deliveries` are open-ended text —
+adding a new provider or channel requires no schema migration.
+
+### Publishing a persistent notification
+
+Any module that needs a persistent notification publishes `NotificationRequest` on
+`TopicNotificationRequest`. The notifications module subscribes, writes the DB records,
+and dispatches all channels.
+
+```go
+// modules/notifications/messaging/events.go
+type NotificationRequest struct {
+    Type               string                     `json:"type"`
+    Title              string                     `json:"title"`
+    Body               string                     `json:"body"`
+    Payload            models.NotificationPayload `json:"payload"`
+    TargetResourceID   string                     `json:"target_resource_id,omitempty"`
+    TargetResourceType string                     `json:"target_resource_type,omitempty"`
+    Recipients         []Recipient                `json:"recipients"`
+    Channels           []string                   `json:"channels"` // "push", "email", "sms"
+}
+
+type Recipient struct {
+    PersonID string `json:"person_id"`
+    Email    string `json:"email,omitempty"`
+    Phone    string `json:"phone,omitempty"`
+}
+```
+
+Publishing module example:
+
+```go
+payload, _ := json.Marshal(messaging.NotificationRequest{
+    Type:  "appointment.reminder",
+    Title: "Appointment tomorrow",
+    Body:  "Your appointment is at 09:00 tomorrow.",
+    Payload: notifmodels.NotificationPayload{
+        Action: appointmentsMessaging.AppointmentAction(appt.ID),
+    },
+    Recipients: []messaging.Recipient{{PersonID: patient.PersonID, Email: patient.Email}},
+    Channels:   []string{"push", "email"},
+})
+
+b.Publish(ctx, broker.Message{
+    Topic:   messaging.TopicNotificationRequest,
+    Payload: payload,
+})
+```
+
+The topic constant and `NotificationRequest` type are **owned by the notifications module**
+since it is the consumer. Publishing modules import them — never hardcode the topic string.
+
+### Payload and action
+
+The `payload` jsonb column on `notifications` carries routing intent for the frontend.
+`Action` is the only reserved key.
+
+```go
+type NotificationPayload struct {
+    Action *NotificationAction `json:"action,omitempty"`
+}
+
+type NotificationAction struct {
+    ActionType string         `json:"actionType"`
+    Module     string         `json:"module"`
+    Params     map[string]any `json:"params,omitempty"`
+}
+```
+
+`modules/notifications/utils` provides the base constructor:
+
+```go
+notifutils.NavigateTo("appointments", map[string]any{"appointment_id": appt.ID})
+// → &NotificationAction{ActionType: "navigate", Module: "appointments", Params: {...}}
+```
+
+Modules define their own typed helpers in `messaging/notifications.go` and keep their
+routing vocabulary self-contained:
+
+```go
+// modules/patients/messaging/notifications.go
+func EncounterAction(patientID, encounterID string) *notifmodels.NotificationAction {
+    return notifutils.NavigateTo("encounters", map[string]any{
+        "patient_id":   patientID,
+        "encounter_id": encounterID,
+    })
+}
+```
+
+### Domain models as GORM models (exception)
+
+The notifications domain models (`models/notifications.go`) carry GORM tags and
+`TableName()` methods directly. This is an intentional exception to the standard
+pattern (§7): the notification types map 1:1 to their tables with no transformation
+needed, so a separate `repo/models.go` layer would add nothing.
+
+Do **not** apply this exception to other modules without the same 1:1 justification.
+
+### Device token registration
+
+`POST /v1/notifications/device` registers or updates an Expo push token. The mobile
+client calls this on login and whenever the OS issues a new token. Body fields match
+`models.PushNotificationData` (`person_id`, `push_token`, `device_id`, `device_name`,
+`provider`). If `device_id` is provided, an existing token for that device is updated
+rather than creating a duplicate row.
+
+---
+
+## 14. Offline resilience
 
 Tabibu is designed to operate in low-connectivity environments. The architecture guarantees:
 
@@ -442,3 +602,198 @@ router's retry/poison-queue middleware.
 | `OFFLINE_STORAGE_DIR` | `./offline-uploads/` | Temp dir for buffered file uploads |
 | `OFFLINE_MAX_RETRIES` | `10` | Attempts before dead-lettering |
 | `OFFLINE_RETRY_INTERVAL` | `60` | Seconds; base of exponential backoff (max 30 min) |
+
+---
+
+## 15. Cron job registry
+
+All periodic background jobs in the application run through `pkg/cron.Runner`. This is
+the **only** place Pine cron jobs are started — never create a `pinecron.Cron` directly
+outside this package.
+
+### How it works
+
+`pkg/cron.Runner` wraps Pine's `*cron.Cron`. `cmd.go` creates one instance, iterates
+modules to collect jobs, then calls `Start()` once:
+
+```go
+cronRunner := pkgcron.New()
+for _, mod := range mods {
+    if cm, ok := mod.(module.CronModule); ok {
+        cm.RegisterJobs(cronRunner)
+    }
+}
+cronRunner.Start()
+```
+
+This is the same discovery pattern as `SubscribingModule` — no registration boilerplate
+in `cmd.go` beyond the loop.
+
+**Important**: all `RegisterJobs` calls must complete before `Start()`. Pine snapshots
+the job list at start time; jobs added after `Start()` are silently ignored.
+
+### Adding a new periodic job
+
+1. Implement `module.CronModule` on the relevant module:
+   ```go
+   func (m *Module) RegisterJobs(r *pkgcron.Runner) {
+       r.Register(pinecron.Job{Fn: m.myJob, Time: 30 * time.Minute})
+   }
+   ```
+2. `cmd.go` discovers it automatically — no other files change.
+3. The job function must return `error`. If it returns an error, Pine logs it and
+   retries after the `Time` sleep (with `RestartOnError: true` set on the runner).
+   Do not return errors for expected-empty runs (e.g. no candidates found) — return `nil`.
+
+---
+
+## 16. Notification escalation
+
+When a push or SMS notification is sent but never acknowledged (device has notifications
+disabled, stale push token, disconnected phone number), the notifications module
+escalates it to email after a configurable threshold.
+
+### How it works
+
+1. A Pine cron job runs hourly (default).
+2. `GetEscalationCandidates` queries for unread notification targets whose push/SMS
+   delivery is older than the threshold and have no existing email delivery.
+3. Candidates are grouped by recipient email address — **one email per person** containing
+   all their unread notifications. This avoids flooding a user's inbox.
+4. A `NotificationDelivery` row (`channel="email", provider="escalation"`) is recorded
+   per target regardless of send success, so the escalation check is idempotent.
+
+### Email lookup
+
+Recipient email is read from `persons.email` via a JOIN in `GetEscalationCandidates`.
+No email is stored redundantly on `notification_targets` — the `person_id` FK is the
+single source of truth.
+
+### Templates
+
+Email templates live in `templates/notifications/` at the project root and are embedded
+at compile time via `templates.FS` (`templates/templates.go`):
+
+```
+templates/
+  templates.go              package templates; //go:embed notifications; var FS embed.FS
+  notifications/
+    escalation.html         HTML email (inline styles, one card per notification)
+    escalation.txt          Plain-text fallback
+```
+
+Template data is `escalationEmailData{Notifications []escalationItem}`.
+
+### Configuration
+
+| Env var | Default | Description |
+|---|---|---|
+| `NOTIFICATIONS_ESCALATION_THRESHOLD_HOURS` | `12` | Hours unread before escalating |
+| `NOTIFICATIONS_ESCALATION_INTERVAL_HOURS` | `1` | Hours between cron checks |
+
+Both have in-code defaults in `notifications.Config.withDefaults()` — zero-value Config
+is valid and uses the documented defaults.
+
+---
+
+## 17. RBAC & Authentication
+
+### Two orthogonal questions
+
+- **"Who can do what?"** — `roles` + `role_privileges` (privilege strings per role,
+  checked live, no caching — a grant/revoke takes effect on the very next request).
+- **"Which specific rows are visible?"** — `restricted_resources` +
+  `resource_access_grants`, generic across every table via `(resource_table,
+  resource_id)`. These two tables are completely separate from `roles`/`role_privileges`
+  and were added without touching that schema at all.
+
+Both questions are answered by `pkg/rbac.Checker`, which holds zero SQL — it composes a
+small `Store` interface (implemented structurally by `modules/admin/repo`) into two
+decisions: `HasPrivilege` and `CanAccessResource`. Persistence (admin) and policy (rbac)
+are deliberately separate packages.
+
+### `pkg/auth` — JWT claims
+
+```go
+type Claims struct {
+    UserID       string
+    RoleID       int
+    IsSuperAdmin bool
+    jwt.RegisteredClaims
+}
+```
+
+`IsSuperAdmin` is **not a DB column**. It's resolved once at login by comparing the
+authenticated user's email (joined from `persons`) against `AUTH_SUPER_ADMIN_EMAIL` in
+config, then baked into the token. Reassigning super_admin is purely a config change —
+whoever's email matches becomes super_admin on their next login, no migration, no DB
+write. A planned CLI tool will edit that config value directly. Trade-off: if the
+configured email changes mid-session, an already-issued token keeps its stale
+`IsSuperAdmin` value until it expires (bounded by `AUTH_TOKEN_TTL_HOURS`).
+
+super_admin bypasses every check — both `middlewares.RequirePrivilege` and
+`rbac.Checker.CanAccessResource` short-circuit to true before touching the DB. An
+ordinary "admin" role gets no automatic bypass; it goes through the same privilege
+checks as any other role, and can be granted `rbac.PrivilegeViewRestricted` to see every
+restricted record platform-wide without needing an explicit per-record grant — the
+"escalated, but still checked" tier between an explicit grant and the super_admin
+bypass.
+
+### Gating a route
+
+Two middleware, always chained in this order (`Authenticate` must run first — it's what
+populates the claims `RequirePrivilege` reads):
+
+```go
+group := v1.Group("/patients", deps.Auth.Middleware, middlewares.RequirePrivilege(deps.Auth.RBAC, privileges.Write))
+```
+
+Since `Group(prefix, middlewares...)` applies uniformly to every route on that group,
+a path needing different privileges per HTTP method (e.g. `GET` needs `Read`, `POST`
+needs `Write`) gets **one `v1.Group(...)` call per privilege level**, all sharing the
+same path prefix — this is safe, `Group()` just returns a new value each time, nothing
+is mutated or double-registered. See `modules/patients/patients.go` for the canonical
+example.
+
+### Record-level checks inside a handler
+
+Route-level privilege gating answers "can this role hit this endpoint at all." Whether
+one specific row is visible is a separate, per-request check a handler makes directly:
+
+```go
+claims, _ := middlewares.CurrentUser(c)
+can, err := h.rbac.CanAccessResource(c.Context(), claims.UserID, claims.RoleID, claims.IsSuperAdmin, "patients", id)
+```
+
+This is the **one call any module makes** for record-level visibility — no per-table ACL
+schema or repo methods needed. Restricting/granting access to a row is handled
+generically by `admin`'s `/admin/resources/:table/:id/...` routes, not duplicated in
+each owning module.
+
+### Privilege string ownership
+
+Each module owns its own privilege constants in a `privileges/` subpackage, mirroring
+the topic-string-ownership convention in §5:
+
+```go
+// modules/patients/privileges/privileges.go
+const (
+    Read  = "patients:read"
+    Write = "patients:write"
+)
+```
+
+### Bootstrapping
+
+The very first user (and therefore the first super_admin) has to be seeded directly via
+SQL — a `persons` row + a `users` row — since `admin.CreateUser` is itself
+privilege-gated. As long as that seeded person's email matches `AUTH_SUPER_ADMIN_EMAIL`,
+logging in immediately grants super_admin with no further setup.
+
+### Configuration
+
+| Env var | Default | Description |
+|---|---|---|
+| `AUTH_JWT_SECRET` | insecure dev value | Signs/verifies JWTs — always override outside dev |
+| `AUTH_TOKEN_TTL_HOURS` | `24` | JWT lifetime |
+| `AUTH_SUPER_ADMIN_EMAIL` | *(required)* | Compared at login, never stored |

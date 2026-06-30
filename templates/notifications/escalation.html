@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Unread Notifications</title>
+  </head>
+  <body
+    style="
+      margin: 0;
+      padding: 0;
+      background-color: #f4f4f5;
+      font-family:
+        -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto,
+        Helvetica, Arial, sans-serif;
+    "
+  >
+    <table
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      style="background-color: #f4f4f5; padding: 32px 0"
+    >
+      <tr>
+        <td align="center">
+          <table
+            width="600"
+            cellpadding="0"
+            cellspacing="0"
+            style="
+              max-width: 600px;
+              width: 100%;
+              background-color: #ffffff;
+              border-radius: 8px;
+              overflow: hidden;
+              box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            "
+          >
+            <!-- Header -->
+            <tr>
+              <td style="background-color: #0066cc; padding: 24px 32px">
+                <p
+                  style="
+                    margin: 0;
+                    color: #ffffff;
+                    font-size: 20px;
+                    font-weight: 600;
+                  "
+                >
+                  Tabibu
+                </p>
+              </td>
+            </tr>
+
+            <!-- Intro -->
+            <tr>
+              <td style="padding: 32px 32px 16px">
+                <h1
+                  style="
+                    margin: 0 0 8px;
+                    font-size: 22px;
+                    font-weight: 600;
+                    color: #111827;
+                  "
+                >
+                  You have {{len .Notifications}} unread notification{{if gt
+                  (len .Notifications) 1}}s{{end}}
+                </h1>
+                <p style="margin: 0; font-size: 15px; color: #6b7280">
+                  The following notification{{if gt (len .Notifications) 1}}s
+                  were{{else}} was{{end}} sent to you but {{if gt (len
+                  .Notifications) 1}}have{{else}}has{{end}} not been read yet.
+                </p>
+              </td>
+            </tr>
+
+            <!-- Notification cards -->
+            {{range .Notifications}}
+            <tr>
+              <td style="padding: 8px 32px">
+                <table
+                  width="100%"
+                  cellpadding="0"
+                  cellspacing="0"
+                  style="
+                    background-color: #f8fafc;
+                    border-left: 4px solid #0066cc;
+                    border-radius: 4px;
+                  "
+                >
+                  <tr>
+                    <td style="padding: 16px 20px">
+                      <p
+                        style="
+                          margin: 0 0 4px;
+                          font-size: 15px;
+                          font-weight: 600;
+                          color: #111827;
+                        "
+                      >
+                        {{.Title}}
+                      </p>
+                      <p
+                        style="
+                          margin: 0 0 12px;
+                          font-size: 14px;
+                          color: #4b5563;
+                          line-height: 1.5;
+                        "
+                      >
+                        {{.Body}}
+                      </p>
+                      {{if .Action}}
+                      <a
+                        href="#"
+                        style="
+                          display: inline-block;
+                          background-color: #0066cc;
+                          color: #ffffff;
+                          font-size: 13px;
+                          font-weight: 500;
+                          padding: 8px 16px;
+                          border-radius: 4px;
+                          text-decoration: none;
+                        "
+                        >View</a
+                      >
+                      {{end}}
+                      <p
+                        style="
+                          margin: 12px 0 0;
+                          font-size: 12px;
+                          color: #9ca3af;
+                        "
+                      >
+                        Sent {{.SentAt.Format "Jan 2, 2006 at 3:04 PM"}}
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            {{end}}
+
+            <!-- Footer -->
+            <tr>
+              <td style="padding: 24px 32px 32px">
+                <p
+                  style="
+                    margin: 0;
+                    font-size: 13px;
+                    color: #9ca3af;
+                    line-height: 1.6;
+                  "
+                >
+                  You are receiving this email because these notifications were
+                  sent to you more than 12 hours ago and have not been read. To
+                  stop receiving these reminders, open the notifications in the
+                  Tabibu app.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

@@ -15,12 +15,23 @@ import (
 	"github.com/Nexus-Labs-254/Tabibu-Server/db"
 	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
 	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/billing"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/clinical"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/concepts"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/forms"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/inventory"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/orders"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/persons"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/pharmacy"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/visits"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
 	brokerKafka "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/kafka"
 	brokerRabbitMQ "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/rabbitmq"
 	brokerSQLite "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/watermillsqlite"
+	pkgcron "github.com/Nexus-Labs-254/Tabibu-Server/pkg/cron"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/expo"
@@ -28,6 +39,7 @@ import (
 	notifySES "github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/ses"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/twilio"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/offline"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/rbac"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage"
 	miniostore "github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage/providers/minio"
 	s3store "github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage/providers/s3"
@@ -100,8 +112,22 @@ func Run(ctx context.Context) {
 		NetStatus: netmon,
 	}
 
+	// Auth middleware validates JWTs for every module's protected routes.
+	// admin is constructed first so its repo can back the RBAC checker —
+	// every other module (including admin itself) then gets the completed
+	// deps.Auth when it's built below.
+	deps.Auth = module.AuthDeps{
+		Middleware:      middlewares.Authenticate(cfg.Auth.JWTSecret),
+		SuperAdminEmail: cfg.Auth.SuperAdminEmail,
+		JWTSecret:       cfg.Auth.JWTSecret,
+		TokenTTL:        cfg.Auth.TokenTTL,
+	}
+	adminModule := admin.New(deps)
+	deps.Auth.RBAC = rbac.New(adminModule) // adminModule satisfies rbac.Store structurally
+
 	app := pine.New(pine.Config{
 		WriteTimeout: 100 * time.Second,
+		BodyLimit:    int64(cfg.Storage.MaxUploadSize),
 	})
 
 	app.Use(cors.New(cors.Config{
@@ -131,16 +157,34 @@ func Run(ctx context.Context) {
 	v1 := app.Group("/v1")
 
 	mods := []module.Module{
+		adminModule, // reuse — already constructed above to seed deps.Auth.RBAC
 		patients.New(deps),
 		pharmacy.New(deps),
+		billing.New(deps),
+		clinical.New(deps),
+		concepts.New(deps),
+		forms.New(deps),
+		inventory.New(deps),
+		orders.New(deps),
+		persons.New(deps),
+		visits.New(deps),
+		notifications.New(deps, notifications.Config{
+			EscalationThreshold: cfg.Notifications.EscalationThreshold,
+			EscalationInterval:  cfg.Notifications.EscalationInterval,
+		}),
 	}
 
+	cronRunner := pkgcron.New()
 	for _, mod := range mods {
 		mod.RegisterRoutes(v1)
 		if sm, ok := mod.(module.SubscribingModule); ok {
 			sm.RegisterSubscriptions(ctx, messageBroker)
 		}
+		if cm, ok := mod.(module.CronModule); ok {
+			cm.RegisterJobs(cronRunner)
+		}
 	}
+	cronRunner.Start()
 
 	ch := make(chan error, 1)
 	go func() {

@@ -10,20 +10,33 @@ import (
 )
 
 type Config struct {
-	Server  ServerConfig
-	DB      DBConfig
-	Email   EmailConfig
-	SMS     SMSConfig
-	Push    PushConfig
-	Storage StorageConfig
-	Broker  BrokerConfig
-	Offline OfflineConfig
+	Server        ServerConfig
+	DB            DBConfig
+	Email         EmailConfig
+	SMS           SMSConfig
+	Push          PushConfig
+	Storage       StorageConfig
+	Broker        BrokerConfig
+	Offline       OfflineConfig
+	Notifications NotificationsConfig
+	Auth          AuthConfig
+}
+
+type AuthConfig struct {
+	JWTSecret       string        // AUTH_JWT_SECRET
+	TokenTTL        time.Duration // AUTH_TOKEN_TTL_HOURS — default 24
+	SuperAdminEmail string        // AUTH_SUPER_ADMIN_EMAIL — compared at login, never stored
 }
 
 type OfflineConfig struct {
 	StorageTempDir string        // OFFLINE_STORAGE_DIR  — local buffer for in-flight uploads
 	MaxRetries     int           // OFFLINE_MAX_RETRIES
 	RetryInterval  time.Duration // OFFLINE_RETRY_INTERVAL (parsed as seconds)
+}
+
+type NotificationsConfig struct {
+	EscalationThreshold time.Duration // NOTIFICATIONS_ESCALATION_THRESHOLD_HOURS — default 12
+	EscalationInterval  time.Duration // NOTIFICATIONS_ESCALATION_INTERVAL_HOURS — default 1
 }
 
 type ServerConfig struct {
@@ -134,6 +147,15 @@ func Load() *Config {
 			StorageTempDir: env("OFFLINE_STORAGE_DIR", "./offline-uploads/"),
 			MaxRetries:     envInt("OFFLINE_MAX_RETRIES", 10),
 			RetryInterval:  time.Duration(envInt("OFFLINE_RETRY_INTERVAL", 60)) * time.Second,
+		},
+		Notifications: NotificationsConfig{
+			EscalationThreshold: time.Duration(envInt("NOTIFICATIONS_ESCALATION_THRESHOLD_HOURS", 12)) * time.Hour,
+			EscalationInterval:  time.Duration(envInt("NOTIFICATIONS_ESCALATION_INTERVAL_HOURS", 1)) * time.Hour,
+		},
+		Auth: AuthConfig{
+			JWTSecret:       env("AUTH_JWT_SECRET", "dev-insecure-jwt-secret-change-me"),
+			TokenTTL:        time.Duration(envInt("AUTH_TOKEN_TTL_HOURS", 24)) * time.Hour,
+			SuperAdminEmail: env("AUTH_SUPER_ADMIN_EMAIL", ""),
 		},
 	}
 }

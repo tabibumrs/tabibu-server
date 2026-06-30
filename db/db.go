@@ -32,7 +32,7 @@ func Connect(cfg config.DBConfig) (*DB, error) {
 	}
 
 	// SQLite is always opened alongside the primary connection — it serves as
-	// the offline queue store and future local caching layer.
+	// the offline queue store and a local caching layer.
 	if cfg.SQLitePath == "" {
 		return nil, fmt.Errorf("db: DB_SQLITE_PATH is required")
 	}
