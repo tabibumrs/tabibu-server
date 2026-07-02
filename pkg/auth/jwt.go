@@ -7,6 +7,12 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// CookieName is shared between the admin module (which sets it on login) and
+// the Authenticate middleware (which reads it as a fallback to the
+// Authorization header). One constant, not a magic string duplicated in two
+// packages.
+const CookieName = "tabibu_token"
+
 // Claims identifies the caller of an authenticated request.
 //
 // IsSuperAdmin is resolved once at login by comparing the authenticated user's

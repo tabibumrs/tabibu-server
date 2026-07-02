@@ -4,13 +4,16 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"github.com/Nexus-Labs-254/Tabibu-Server/cmd"
 )
 
 func main() {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer cancel()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	cmd.Run(ctx)
+	if err := cmd.Execute(ctx); err != nil {
+		os.Exit(1)
+	}
 }

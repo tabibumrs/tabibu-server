@@ -69,22 +69,26 @@ func (m *Manager) onPatientRegistered(ctx context.Context, msg broker.Message) e
 	name := event.GivenName + " " + event.FamilyName
 
 	if event.Email != "" {
-		if err := m.email.Send(ctx, notify.EmailMessage{
-			To:       []string{event.Email},
-			Subject:  "Welcome to Tabibu, " + event.GivenName,
-			HTMLBody: "<p>Dear " + name + ", your registration is complete.</p>",
-			TextBody: "Dear " + name + ", your registration is complete.",
-		}); err != nil {
-			logger.Error("patients: welcome email: ", err.Error())
+		if m.email != nil {
+			if err := m.email.Send(ctx, notify.EmailMessage{
+				To:       []string{event.Email},
+				Subject:  "Welcome to Tabibu, " + event.GivenName,
+				HTMLBody: "<p>Dear " + name + ", your registration is complete.</p>",
+				TextBody: "Dear " + name + ", your registration is complete.",
+			}); err != nil {
+				logger.Error("patients: welcome email: ", err.Error())
+			}
 		}
 	}
 
 	if event.Phone != "" {
-		if err := m.sms.Send(ctx, notify.SMSMessage{
-			Number: event.Phone,
-			Body:   "Welcome to Tabibu, " + event.GivenName + ". Your registration is complete.",
-		}); err != nil {
-			logger.Error("patients: welcome sms: ", err.Error())
+		if m.sms != nil {
+			if err := m.sms.Send(ctx, notify.SMSMessage{
+				Number: event.Phone,
+				Body:   "Welcome to Tabibu, " + event.GivenName + ". Your registration is complete.",
+			}); err != nil {
+				logger.Error("patients: welcome sms: ", err.Error())
+			}
 		}
 	}
 

@@ -23,7 +23,8 @@ Modules communicate via a shared message broker — never by direct import of co
    notification, cross-module side effects) uses the broker, not a function call. Handlers publish
    and move on; consumers react independently.
 4. **Config over code for providers.** All external integrations (email, SMS, push, storage, broker)
-   are behind Go interfaces in `pkg/`. Swap providers with an env var; no code changes required.
+   are behind Go interfaces in `pkg/`. Swap providers via `tabibu.toml` or an env var override;
+   no code changes required.
 5. **GORM for all database operations.** All persistence goes through `*gorm.DB`. GORM models are
    internal to each module's `repo/` package — domain types in `models/` carry no GORM tags. The
    dialect (postgres vs sqlite) is selected at startup by `DB_DRIVER`; repo implementations are
@@ -37,19 +38,41 @@ Modules communicate via a shared message broker — never by direct import of co
 
 ```
 Tabibu-Server/
-├── main.go                    entry point — signal context, calls cmd.Run
-├── cmd/cmd.go                 wires all deps, registers modules, starts Pine
-├── config/config.go           reads env vars into a typed Config struct
+├── main.go                    entry point — signal context → cmd.Execute(ctx)
+├── tabibu-example.toml        documented example for tabibu.toml
+├── cmd/
+│   ├── cmd.go                 Cobra root command; composes cli.* subcommands;
+│   │                          PersistentPreRunE loads config; no server logic here
+│   └── server.go              server.Run(ctx, *config.Config) — HTTP server start,
+│                              Pine setup, module registration, graceful shutdown
+├── cli/                       all user-facing CLI subcommands (no import of cmd/)
+│   ├── cli.go                 package helpers: APIClient, CLIConfig (~/.tabibu-cli.toml)
+│   ├── server.go              tabibu server start/status
+│   ├── config.go              tabibu config init/get/set/validate
+│   ├── apikey.go              tabibu api-key create/list/revoke
+│   ├── privilege.go           tabibu privilege grant/revoke/list
+│   └── resource.go            tabibu resource restrict/unrestrict/grant-access/revoke-access
+├── config/
+│   ├── config.go              Viper-based Load(cfgFile); Config struct with mapstructure tags
+│   └── defaults.go            DefaultTOML() — written by `tabibu config init`
 ├── db/db.go                   pgxpool wrapper
+├── middlewares/
+│   ├── auth_middleware.go     JWT validation + cookie fallback; CurrentUser helper
+│   ├── rbac_middleware.go     RequirePrivilege(checker, privilege)
+│   └── apikey_middleware.go   AuthenticateAPIKey(*[]APIKeyEntry) — for /v1/api/*
 ├── modules/
-│   ├── module.go              Module + SubscribingModule interfaces; Deps struct
+│   ├── module.go              Module, SubscribingModule, CronModule, APIModule interfaces;
+│   │                          Deps + AuthDeps structs
 │   └── <domain>/
-│       ├── <domain>.go        module entry: New(), RegisterRoutes(), Service(), RegisterSubscriptions()
+│       ├── <domain>.go        module entry: New(), RegisterRoutes(), (optionally) RegisterAPIRoutes()
 │       ├── models/            domain types only (no DB imports)
-│       ├── repo/              Repository interface + pgx implementation files
-│       ├── handlers/          HTTP handlers (holds repo.Repository + *messaging.Manager)
-│       └── messaging/         constants.go, events.go, messaging.go
+│       ├── repo/              Repository interface + GORM implementation files
+│       ├── handlers/          HTTP handlers
+│       ├── messaging/         constants.go, events.go, messaging.go
+│       └── privileges/        privilege string constants (e.g. patients:read)
 └── pkg/
+    ├── auth/                  JWT Claims + GenerateToken/ParseToken; bcrypt helpers; CookieName
+    ├── rbac/                  policy decisions (HasPrivilege, CanAccessResource); Store interface
     ├── broker/                Broker interface + RabbitMQ + Kafka providers
     ├── notify/                EmailSender, SMSSender, PushSender interfaces + providers
     └── storage/               ObjectStore interface + MinIO + S3 providers
@@ -80,17 +103,28 @@ type SubscribingModule interface {
 }
 ```
 
-`cmd.go` discovers `SubscribingModule` at startup via a type assertion — no registration
+`cmd/server.go` discovers `SubscribingModule` at startup via a type assertion — no registration
 boilerplate:
 
 ```go
 for _, mod := range mods {
     mod.RegisterRoutes(v1)
+    if am, ok := mod.(module.APIModule); ok {
+        am.RegisterAPIRoutes(v1api)     // /v1/api/... prefix, API-key gated
+    }
     if sm, ok := mod.(module.SubscribingModule); ok {
         sm.RegisterSubscriptions(ctx, messageBroker)
     }
+    if cm, ok := mod.(module.CronModule); ok {
+        cm.RegisterJobs(cronRunner)
+    }
 }
 ```
+
+**`APIModule`** (optional, same discovery pattern) exposes routes on `/v1/api/...`
+gated by API-key auth instead of JWT — intended for the management CLI and future
+SDKs. The same handler functions can serve both the `/v1/...` (JWT) and
+`/v1/api/...` (API-key) groups with no duplication. See §18.
 
 ### Layer responsibilities within a module
 
@@ -254,7 +288,8 @@ Each topic is a pair of tables (`watermill_<topic>` + `watermill_offsets_<topic>
 SQLite is co-located with the process it is never "offline" — the offline wrapper is not applied.
 
 To add a new provider: implement the interface in `pkg/<pkg>/providers/<name>/`, add a case to
-the relevant factory in `cmd.go`, and document the new env vars in `.env.example`.
+the relevant factory in `cmd/server.go`, and document the new config key in `config/config.go`
++ `tabibu-example.toml`.
 
 ---
 
@@ -293,6 +328,18 @@ the relevant factory in `cmd.go`, and document the new env vars in `.env.example
 - Handlers return `error`. Use `c.Status(http.StatusXxx).JSON(payload)` for responses.
 - Bind request bodies with Pine's JSON binding. Validate at the handler boundary — never in
   the repo layer.
+
+### Route prefixes
+
+| Prefix | Auth | Intended consumers |
+|---|---|---|
+| `/v1/...` | JWT (`Authorization: Bearer`) or HttpOnly cookie (web) | App clients (mobile, web) |
+| `/v1/api/...` | API key (`Authorization: Bearer sk_...`) | Management CLI, future SDKs |
+
+`/v1/api/...` routes are registered in `RegisterAPIRoutes(*pine.Group)` — an optional method
+on `module.APIModule` (see §3). The API key middleware sets `IsSuperAdmin: true` in claims, so
+existing `RequirePrivilege` guards are naturally bypassed for API-key callers. The `/health`
+endpoint sits outside both prefixes and is public.
 
 ---
 
@@ -342,9 +389,13 @@ the relevant factory in `cmd.go`, and document the new env vars in `.env.example
 4. If the module subscribes to broker events, implement `RegisterSubscriptions(ctx, b)` — it
    is discovered automatically via type assertion in `cmd.go`.
 
-5. Add `<name>.New(deps)` to the `mods` slice in `cmd/cmd.go`.
+5. Add `<name>.New(deps)` to the `mods` slice in `cmd/server.go`.
 
-6. If the module exposes data to other modules, add a `Service()` method and wire it in `cmd.go`.
+6. If the module exposes data to other modules, add a `Service()` method and wire it in
+   `cmd/server.go`.
+
+7. If the module needs CLI/SDK-accessible routes: implement `RegisterAPIRoutes(*pine.Group)`.
+   The same handler functions can serve both the JWT `/v1/...` and API-key `/v1/api/...` groups.
 
 ---
 
@@ -370,10 +421,13 @@ field is always redundant and must not be written.
 | Where are GORM models? | On the domain struct in `models/` if it's 1:1 with a table (§7); in `modules/<name>/repo/models.go` (exported) only if the domain type is a cross-table projection |
 | Where are topic strings? | `modules/<name>/messaging/constants.go` in the **publishing** module |
 | Where are event payloads? | `modules/<name>/messaging/events.go` in the **publishing** module |
-| Where do I add a provider? | `pkg/<pkg>/providers/<name>/` + a case in `cmd.go` |
-| Where do I add a new env var? | `config/config.go` + `.env.example` |
-| Where is the module registered? | `mods` slice in `cmd/cmd.go` |
-| Where is cross-module wiring? | `cmd/cmd.go` only |
+| Where are privilege constants? | `modules/<name>/privileges/privileges.go` in the owning module |
+| Where do I add a provider? | `pkg/<pkg>/providers/<name>/` + a case in `cmd/server.go` |
+| Where do I add a config setting? | `config/config.go` (Viper key + default) + `tabibu-example.toml` |
+| Where is the module registered? | `mods` slice in `cmd/server.go` |
+| Where are CLI subcommands? | `cli/<command>.go` — never in `cmd/` |
+| Where is cross-module wiring? | `cmd/server.go` only |
+| Where is the Cobra root? | `cmd/cmd.go` — entry point, no server logic |
 
 ---
 
@@ -739,6 +793,31 @@ restricted record platform-wide without needing an explicit per-record grant —
 "escalated, but still checked" tier between an explicit grant and the super_admin
 bypass.
 
+### Token delivery — cookie for web, body for mobile
+
+`POST /v1/admin/login` delivers the token two ways simultaneously, because the two
+client types have no shared transport:
+
+- **Body** (`{"token": "...", ...}`) — every client gets this. Mobile (no cookie jar in
+  the way browsers have one) extracts it and sends it explicitly as
+  `Authorization: Bearer <token>` on every request.
+- **`Set-Cookie`** (`pkg/auth.CookieName`, HttpOnly + Secure + SameSite=None) — web
+  clients never read this in JS (that's the point — HttpOnly blocks XSS token theft);
+  the browser attaches it automatically on every subsequent request.
+
+`middlewares.Authenticate` checks the `Authorization` header first (explicit, mobile's
+signal) and falls back to the cookie only if that header is absent (web's signal) — so
+the same middleware serves both transports with no per-client branching.
+
+`POST /v1/admin/logout` clears the cookie (`c.DeleteCookie`). It's ungated and
+idempotent — clearing a cookie that may not exist is harmless, and JWTs are stateless
+(no server-side session/blacklist), so there's nothing else for logout to invalidate.
+
+**Operational requirement**: a credentialed cross-origin cookie needs `ALLOWED_URL` set
+to the frontend's exact origin — the CORS spec forbids combining a wildcard origin with
+`Access-Control-Allow-Credentials: true`, so the default `*` silently drops the cookie
+on any cross-origin request.
+
 ### Gating a route
 
 Two middleware, always chained in this order (`Authenticate` must run first — it's what
@@ -797,3 +876,98 @@ logging in immediately grants super_admin with no further setup.
 | `AUTH_JWT_SECRET` | insecure dev value | Signs/verifies JWTs — always override outside dev |
 | `AUTH_TOKEN_TTL_HOURS` | `24` | JWT lifetime |
 | `AUTH_SUPER_ADMIN_EMAIL` | *(required)* | Compared at login, never stored |
+
+---
+
+## 18. Configuration file & CLI tool
+
+### Config file (`tabibu.toml`)
+
+Non-secret structural settings live in `tabibu.toml`; secrets (DB password, JWT secret,
+provider API keys) stay in environment variables and are never written to the file. Viper
+reads both and merges them: **env vars always override the file**.
+
+Resolution order (first match wins):
+1. `--config <path>` CLI flag
+2. `./tabibu.toml` (same directory as the binary)
+3. `/etc/tabibu/tabibu.toml` (system install)
+4. Env vars alone (no file needed)
+
+**Backward compatibility**: existing `.env` files and Docker Compose `environment:` blocks
+work unchanged. Old flat names (`PORT`, `DB_URL`, `BROKER_URL`, …) are bound via
+`viper.BindEnv` so nothing in a currently deployed system needs changing. Going forward,
+prefer `tabibu.toml` for structural settings and the `TABIBU_<SECTION>_<KEY>` convention
+for env-var overrides (e.g. `TABIBU_SERVER_PORT=9090`).
+
+See `tabibu-example.toml` for a fully commented reference. Run `tabibu config init` to
+generate a starter file in the current directory.
+
+**File permissions**: `tabibu.toml` should be `600` because it contains API keys. The CLI
+enforces 600 on create and warns if the file is world-readable.
+
+### `cmd/` — entry point, not server logic
+
+`cmd/cmd.go` is the **Cobra root command only** — it composes CLI subcommands from `cli/`
+and injects `cmd/server.go`'s `Run` function into the server subcommand. No server or
+module logic lives in `cmd/cmd.go`. The server start logic lives in `cmd/server.go`.
+
+### `cli/` — all CLI subcommands
+
+`cli/` is a package separate from `cmd/`. It owns every user-facing subcommand. It has no
+import of `cmd/` — the dependency runs one way (`cmd → cli`). Each file exports a single
+`XxxCmd(...) *cobra.Command` constructor:
+
+| File | Commands |
+|---|---|
+| `cli/server.go` | `tabibu server start`, `tabibu server status` |
+| `cli/config.go` | `tabibu config init`, `get`, `set`, `validate`, `init-cli` |
+| `cli/apikey.go` | `tabibu api-key create`, `list`, `revoke` |
+| `cli/privilege.go` | `tabibu privilege grant`, `revoke`, `list` |
+| `cli/resource.go` | `tabibu resource restrict`, `unrestrict`, `grant-access`, `revoke-access` |
+
+### Local vs remote mode
+
+Every management command checks the `--server` global flag:
+
+- **Local (no `--server`)**: some commands connect to the DB directly via config (future);
+  others (currently all privilege/resource commands) require `--server` and call the API.
+- **Remote (`--server <name|url>`)**: resolves the target from `~/.tabibu-cli.toml` (named)
+  or uses the value directly as a URL. Calls `/v1/api/...` with the API key.
+
+`tabibu server status` also respects `--server`: omitted = local config port; set = remote URL.
+
+`~/.tabibu-cli.toml` stores named servers:
+
+```toml
+default = "local"
+
+[servers.local]
+url     = "http://localhost:8080"
+api_key = ""
+
+[servers.production]
+url     = "https://tabibu.hospital.org"
+api_key = "sk_live_..."
+```
+
+Generate with `tabibu config init-cli`.
+
+### API keys
+
+API keys are stored in `[[api_keys]]` entries in `tabibu.toml`. A key is printed once on
+creation (`tabibu api-key create --label "description"`) and never again — the file is the
+sole record. Revoke with `tabibu api-key revoke <prefix>`.
+
+API keys authenticate requests to `/v1/api/...` via `Authorization: Bearer sk_...`. The
+`AuthenticateAPIKey` middleware validates the key against the live `cfg.APIKeys` slice (a
+pointer, so hot-reloaded key additions/revocations take effect on the next request without
+a restart). API-key callers receive `IsSuperAdmin: true` in their claims, bypassing all
+privilege checks — the key itself is the gate.
+
+### Hot-reload
+
+`cmd/server.go` calls `viper.WatchConfig()` after the server starts. When `tabibu.toml`
+changes on disk, Viper re-reads it. Settings that don't require a connection restart
+(`api_keys`, `super_admin_email`, `allowed_origin`, notification thresholds) take effect
+on the next request. Settings that do require reconnection (broker URL, DB URL, storage
+credentials) log a warning that a server restart is needed.

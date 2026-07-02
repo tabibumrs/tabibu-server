@@ -1,0 +1,32 @@
+# .dockerignore — keeps the build context small and prevents secrets from
+# leaking into the image layer cache.
+
+# Version control
+.git
+.gitignore
+
+# Local env and secrets — never bake these into the image
+.env
+.env.*
+!.env.docker.example
+
+# Local runtime artefacts
+*.db
+*.db-shm
+*.db-wal
+tabibu.pid
+logs/
+offline-uploads/
+
+# Editor / OS artefacts
+.vscode
+.idea
+*.swp
+.DS_Store
+
+# Go build cache (not needed in Docker — goes to module cache)
+vendor/
+
+# Test artefacts
+*_test.go
+testdata/

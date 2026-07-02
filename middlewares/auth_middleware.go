@@ -10,12 +10,20 @@ import (
 
 const claimsKey = "user"
 
-// Authenticate validates the Authorization: Bearer <token> header and stores
-// the parsed claims via Ctx.Locals for downstream handlers and middleware.
+// Authenticate validates the request's token and stores the parsed claims via
+// Ctx.Locals for downstream handlers and middleware. Mobile clients send
+// Authorization: Bearer <token> explicitly; web clients rely on the browser
+// auto-attaching the HttpOnly cookie set at login (pkg/auth.CookieName) — the
+// header is checked first since it's the explicit, unambiguous signal.
 func Authenticate(secret string) pine.Middleware {
 	return func(next pine.Handler) pine.Handler {
 		return func(c *pine.Ctx) error {
 			tokenStr := strings.TrimPrefix(c.Header("Authorization"), "Bearer ")
+			if tokenStr == "" {
+				if cookie, err := c.ReadCookie(auth.CookieName); err == nil && cookie != nil {
+					tokenStr = cookie.Value
+				}
+			}
 			if tokenStr == "" {
 				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "missing token"})
 			}

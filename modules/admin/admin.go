@@ -38,6 +38,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	public := v1.Group("/admin")
 	public.Post("/login", h.Login)
+	public.Post("/logout", h.Logout)
 
 	users := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageUsers))
 	users.Post("/users", h.CreateUser)
@@ -51,4 +52,22 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	resources.Delete("/resources/:table/:id/restrict", h.UnrestrictResource)
 	resources.Post("/resources/:table/:id/access-grants", h.GrantResourceAccess)
 	resources.Delete("/resources/:table/:id/access-grants/:userId", h.RevokeResourceAccess)
+}
+
+// RegisterAPIRoutes exposes management operations on /v1/api/admin/... for
+// the CLI and future SDKs. The API-key middleware (applied by the v1api group
+// in cmd/server.go) sets IsSuperAdmin=true in claims, so all RequirePrivilege
+// guards are naturally bypassed — the API key is the gate, not role privileges.
+// The same handler functions serve both this and the JWT-gated /v1/admin/...
+// routes with zero code duplication.
+func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
+	h := handlers.New(m.Repository, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail)
+	g := v1api.Group("/admin")
+	g.Post("/users", h.CreateUser)
+	g.Post("/roles/:id/privileges", h.GrantPrivilege)
+	g.Delete("/roles/:id/privileges/:privilege", h.RevokePrivilege)
+	g.Post("/resources/:table/:id/restrict", h.RestrictResource)
+	g.Delete("/resources/:table/:id/restrict", h.UnrestrictResource)
+	g.Post("/resources/:table/:id/access-grants", h.GrantResourceAccess)
+	g.Delete("/resources/:table/:id/access-grants/:userId", h.RevokeResourceAccess)
 }

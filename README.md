@@ -8,8 +8,8 @@ The main Go backend for the Tabibu healthcare platform.
 
 - Go 1.25+
 - PostgreSQL 14+
-- RabbitMQ 3+ (or Kafka 3+)
-- MinIO (or AWS S3)
+- RabbitMQ 3+ (optional; sqlite broker is the default) or Kafka 3+
+- MinIO (optional; only for remote object storage) or AWS S3
 
 For local development, Docker is the fastest way to run the external services:
 
@@ -20,10 +20,7 @@ docker run -d --name pg -p 5432:5432 \
   -e POSTGRES_DB=tabibu \
   postgres:16
 
-# RabbitMQ
-docker run -d --name rabbitmq -p 5672:5672 rabbitmq:3
-
-# MinIO
+# MinIO (only needed when using minio storage)
 docker run -d --name minio -p 9000:9000 \
   -e MINIO_ROOT_USER=minioadmin \
   -e MINIO_ROOT_PASSWORD=minioadmin \

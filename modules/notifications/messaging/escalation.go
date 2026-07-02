@@ -35,6 +35,9 @@ type escalationService struct {
 }
 
 func (s *escalationService) run() error {
+	if s.email == nil {
+		return nil
+	}
 	ctx := context.Background()
 	candidates, err := s.repo.GetEscalationCandidates(ctx, s.threshold)
 	if err != nil {
@@ -140,6 +143,12 @@ func (m *Manager) EscalationJob(threshold, interval time.Duration) pinecron.Job 
 		repo:      m.repo,
 		email:     m.email,
 		threshold: threshold,
+	}
+	if m.email == nil {
+		return pinecron.Job{
+			Fn:   func() error { return nil },
+			Time: interval,
+		}
 	}
 	return pinecron.Job{
 		Fn:   svc.run,

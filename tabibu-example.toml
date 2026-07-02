@@ -1,0 +1,89 @@
+# tabibu-example.toml — Copy to tabibu.toml and customise.
+# Non-secret settings live here; secrets stay in environment variables.
+#
+# Env var override: TABIBU_<SECTION>_<KEY> overrides any value here.
+# Old flat names (PORT, DB_URL, BROKER_URL, etc.) are also accepted for
+# backward compatibility with existing .env files and Docker Compose setups.
+#
+# Docker Compose usage:
+#   Mount this file and point to it via: --config /path/to/tabibu.toml
+#   Or use TABIBU_* env vars in your compose `environment:` block.
+
+[server]
+port           = "8080"
+log_location   = "./logs/"
+# For cross-origin cookie auth (web frontend on a different origin) set this to
+# the frontend's exact origin — wildcards are incompatible with credentialed requests.
+allowed_origin = "*"
+
+[database]
+# driver: postgres | sqlite
+driver      = "postgres"
+sqlite_path = "./tabibu.db"
+# DB_URL (DSN with password) must be in an env var, never here.
+# Example: DB_URL=postgres://user:pass@localhost:5432/tabibu?sslmode=disable
+
+[auth]
+# Hours before a JWT expires. Tokens are stateless; re-login required after expiry.
+token_ttl_hours   = 24
+# The single email address that receives IsSuperAdmin=true on login.
+# Change this via `tabibu config set auth.super_admin_email user@example.com`
+super_admin_email = ""
+# AUTH_JWT_SECRET must be in an env var, never here.
+
+[storage]
+# provider: local | minio | s3
+provider         = "local"
+local_storage_dir = "./storage/"
+endpoint         = "localhost:9000"
+bucket           = "tabibu-files"
+use_ssl          = false
+region           = "af-south-1"
+max_upload_bytes = 10485760   # 10 MB
+# STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY are only needed for minio/s3.
+
+[broker]
+# provider: sqlite | rabbitmq | kafka
+# sqlite is the default and uses the bundled local database.
+provider    = "sqlite"
+url         = "amqp://guest:guest@localhost:5672/"
+max_retries = 5
+
+[email]
+# provider: postal | ses
+# Leave empty to disable email for this deployment.
+provider   = ""
+from       = "no-reply@tabibu.health"
+postal_url = ""
+ses_region = "af-south-1"
+# POSTAL_API_KEY / SES_ACCESS_KEY / SES_SECRET_KEY must be in env vars.
+
+[sms]
+# provider: twilio
+# Leave empty to disable SMS for this deployment.
+provider    = ""
+twilio_from = ""
+# TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN must be in env vars.
+
+[push]
+# provider: expo
+provider = "expo"
+
+[offline]
+storage_dir            = "./offline-uploads/"
+max_retries            = 10
+retry_interval_seconds = 60
+
+[notifications]
+escalation_threshold_hours = 12
+escalation_interval_hours  = 1
+
+# ── API keys for CLI/SDK remote access ────────────────────────────────────────
+# Add keys via: tabibu api-key create --label "My key"
+# Keys are generated and printed once; this file must have mode 600.
+# Multiple keys supported — add as many [[api_keys]] blocks as needed.
+#
+# [[api_keys]]
+# key        = "sk_..."
+# label      = "Production CLI"
+# created_at = "2026-07-02T00:00:00Z"

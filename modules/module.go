@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/Nexus-Labs-254/Tabibu-Server/config"
 	"github.com/Nexus-Labs-254/Tabibu-Server/db"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
 	pkgcron "github.com/Nexus-Labs-254/Tabibu-Server/pkg/cron"
@@ -38,12 +39,15 @@ type RBACChecker interface {
 // without knowing about JWT secrets or the admin module directly.
 // JWTSecret/TokenTTL are only needed by the admin module (to issue tokens on
 // login) — every other module only ever consumes Middleware/RBAC.
+// APIKeys is a pointer so hot-reloaded changes to the config file take effect
+// on the next request without a restart.
 type AuthDeps struct {
 	Middleware      pine.Middleware // validates JWT, sets auth.Claims via Ctx.Locals
 	RBAC            RBACChecker
 	SuperAdminEmail string // compared against the authenticated user's email at login
 	JWTSecret       string
 	TokenTTL        time.Duration
+	APIKeys         *[]config.APIKeyEntry // pointer — hot-reload safe
 }
 
 // Module is implemented by every domain module in the system.
@@ -67,4 +71,13 @@ type SubscribingModule interface {
 // Runner.Start — identical discovery pattern to SubscribingModule.
 type CronModule interface {
 	RegisterJobs(r *pkgcron.Runner)
+}
+
+// APIModule is implemented by modules that expose routes on /v1/api/...
+// for CLI and SDK consumption, gated by API-key auth instead of JWT.
+// Implement this only for routes appropriate for programmatic/management access.
+// The same handler functions can serve both /v1/... (JWT) and /v1/api/... (API key)
+// with no code duplication — just register them on both groups.
+type APIModule interface {
+	RegisterAPIRoutes(v1api *pine.Group)
 }

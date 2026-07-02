@@ -81,7 +81,7 @@ func (m *Manager) dispatch(ctx context.Context, notif models.Notification, targe
 		m.dispatchPush(ctx, notif, target, r.PersonID)
 		return
 	case "email":
-		if r.Email == "" {
+		if r.Email == "" || m.email == nil {
 			return
 		}
 		if err := m.email.Send(ctx, notify.EmailMessage{
@@ -96,7 +96,7 @@ func (m *Manager) dispatch(ctx context.Context, notif models.Notification, targe
 			logger.Error("notifications: email dispatch: ", err.Error())
 		}
 	case "sms":
-		if r.Phone == "" {
+		if r.Phone == "" || m.sms == nil {
 			return
 		}
 		if err := m.sms.Send(ctx, notify.SMSMessage{

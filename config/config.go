@@ -1,17 +1,21 @@
 package config
 
 import (
-	"log"
-	"os"
-	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
+	"github.com/spf13/viper"
 )
 
+// Config is the single source of truth for all runtime configuration.
+// Non-secret structural settings are read from tabibu.toml; secrets
+// (DB_URL, JWT secret, provider credentials) are always read from env vars
+// and never written to the config file. Existing Docker Compose / .env files
+// continue to work unchanged via the BindEnv backward-compat aliases below.
 type Config struct {
 	Server        ServerConfig
-	DB            DBConfig
+	DB            DBConfig `mapstructure:"database"`
 	Email         EmailConfig
 	SMS           SMSConfig
 	Push          PushConfig
@@ -20,181 +24,216 @@ type Config struct {
 	Offline       OfflineConfig
 	Notifications NotificationsConfig
 	Auth          AuthConfig
+	APIKeys       []APIKeyEntry `mapstructure:"api_keys"`
 }
 
-type AuthConfig struct {
-	JWTSecret       string        // AUTH_JWT_SECRET
-	TokenTTL        time.Duration // AUTH_TOKEN_TTL_HOURS — default 24
-	SuperAdminEmail string        // AUTH_SUPER_ADMIN_EMAIL — compared at login, never stored
-}
-
-type OfflineConfig struct {
-	StorageTempDir string        // OFFLINE_STORAGE_DIR  — local buffer for in-flight uploads
-	MaxRetries     int           // OFFLINE_MAX_RETRIES
-	RetryInterval  time.Duration // OFFLINE_RETRY_INTERVAL (parsed as seconds)
-}
-
-type NotificationsConfig struct {
-	EscalationThreshold time.Duration // NOTIFICATIONS_ESCALATION_THRESHOLD_HOURS — default 12
-	EscalationInterval  time.Duration // NOTIFICATIONS_ESCALATION_INTERVAL_HOURS — default 1
+type APIKeyEntry struct {
+	Key       string `mapstructure:"key"        toml:"key"`
+	Label     string `mapstructure:"label"      toml:"label"`
+	CreatedAt string `mapstructure:"created_at" toml:"created_at"`
 }
 
 type ServerConfig struct {
-	Port          string
-	LogLocation   string
-	AllowedOrigin string
+	Port          string `mapstructure:"port"`
+	LogLocation   string `mapstructure:"log_location"`
+	AllowedOrigin string `mapstructure:"allowed_origin"`
 }
 
 type DBConfig struct {
-	Driver     string // "postgres" | "sqlite" — default "postgres"
-	URL        string // postgres DSN
-	SQLitePath string // path to .db file (sqlite only — wired later)
+	Driver     string `mapstructure:"driver"`
+	URL        string `mapstructure:"url"`
+	SQLitePath string `mapstructure:"sqlite_path"`
+}
+
+type AuthConfig struct {
+	JWTSecret       string        `mapstructure:"jwt_secret"`
+	TokenTTL        time.Duration `mapstructure:"-"`
+	TokenTTLHours   int           `mapstructure:"token_ttl_hours"`
+	SuperAdminEmail string        `mapstructure:"super_admin_email"`
 }
 
 type EmailConfig struct {
-	Provider     string // "postal" | "ses"
-	From         string
-	PostalURL    string
-	PostalAPIKey string
-	SESRegion    string
-	SESAccessKey string
-	SESSecretKey string
+	Provider     string `mapstructure:"provider"`
+	From         string `mapstructure:"from"`
+	PostalURL    string `mapstructure:"postal_url"`
+	PostalAPIKey string `mapstructure:"postal_api_key"`
+	SESRegion    string `mapstructure:"ses_region"`
+	SESAccessKey string `mapstructure:"ses_access_key"`
+	SESSecretKey string `mapstructure:"ses_secret_key"`
 }
 
 type SMSConfig struct {
-	Provider         string // "twilio"
-	TwilioAccountSID string
-	TwilioAuthToken  string
-	TwilioFrom       string
+	Provider         string `mapstructure:"provider"`
+	TwilioAccountSID string `mapstructure:"twilio_account_sid"`
+	TwilioAuthToken  string `mapstructure:"twilio_auth_token"`
+	TwilioFrom       string `mapstructure:"twilio_from"`
 }
 
 type PushConfig struct {
-	Provider        string // "expo"
-	ExpoAccessToken string // optional; enables enhanced Expo delivery receipts
+	Provider        string `mapstructure:"provider"`
+	ExpoAccessToken string `mapstructure:"expo_access_token"`
 }
 
 type StorageConfig struct {
-	Provider      string // "minio" | "s3"
-	Endpoint      string // minio only
-	AccessKey     string
-	SecretKey     string
-	Bucket        string
-	UseSSL        bool
-	Region        string // s3 only
-	MaxUploadSize int
+	Provider        string `mapstructure:"provider"`
+	LocalStorageDir string `mapstructure:"local_storage_dir"`
+	Endpoint        string `mapstructure:"endpoint"`
+	AccessKey       string `mapstructure:"access_key"`
+	SecretKey       string `mapstructure:"secret_key"`
+	Bucket          string `mapstructure:"bucket"`
+	UseSSL          bool   `mapstructure:"use_ssl"`
+	Region          string `mapstructure:"region"`
+	MaxUploadSize   int    `mapstructure:"max_upload_bytes"`
 }
 
 type BrokerConfig struct {
-	Provider   string // "rabbitmq" | "kafka" | "sqlite"
-	URL        string // rabbitmq: amqp://..., kafka: comma-separated host:port list (unused for sqlite)
-	MaxRetries int    // max delivery attempts before a message is dead-lettered (unused for sqlite)
+	Provider   string `mapstructure:"provider"`
+	URL        string `mapstructure:"url"`
+	MaxRetries int    `mapstructure:"max_retries"`
 }
 
-func Load() *Config {
-	production := os.Getenv("PRODUCTION")
-	if production != "true" {
-		if err := godotenv.Load(".env"); err != nil {
-			log.Println("No .env file found, reading from environment")
-		}
+type OfflineConfig struct {
+	MaxRetries    int           `mapstructure:"max_retries"`
+	RetryInterval time.Duration `mapstructure:"-"`
+	RetrySeconds  int           `mapstructure:"retry_interval_seconds"`
+}
+
+type NotificationsConfig struct {
+	EscalationThreshold time.Duration `mapstructure:"-"`
+	EscalationInterval  time.Duration `mapstructure:"-"`
+	ThresholdHours      int           `mapstructure:"escalation_threshold_hours"`
+	IntervalHours       int           `mapstructure:"escalation_interval_hours"`
+}
+
+// Load reads configuration from the TOML config file (cfgFile, or auto-
+// discovered at ./tabibu.toml / /etc/tabibu/tabibu.toml) and from env vars
+// (which always override the file). Old env var names (PORT, DB_URL, …) are
+// mapped via BindEnv so existing .env files and Docker Compose environments
+// need no changes.
+// Load reads configuration for the given mode. When dev=true (i.e. the --dev
+// flag was passed to the CLI), it loads a .env file from the current directory
+// into the OS environment before Viper reads it — so dev workflows that keep
+// secrets in .env continue to work with a single explicit flag. In all other
+// modes (CI, Docker, production) env vars come from the process environment
+// directly and .env is never loaded, which is the safer default.
+func Load(cfgFile string, dev bool) *Config {
+	if dev {
+		_ = godotenv.Load(".env") // missing file is silently ignored
 	}
 
-	return &Config{
-		Server: ServerConfig{
-			Port:          env("PORT", "8080"),
-			LogLocation:   env("SERVER_LOGS", "./logs/"),
-			AllowedOrigin: env("ALLOWED_URL", "*"),
-		},
-		DB: DBConfig{
-			Driver:     env("DB_DRIVER", "postgres"),
-			URL:        env("DB_URL", ""),
-			SQLitePath: env("DB_SQLITE_PATH", "./tabibu.db"),
-		},
-		Email: EmailConfig{
-			Provider:     env("EMAIL_PROVIDER", "postal"),
-			From:         env("EMAIL_FROM", ""),
-			PostalURL:    env("POSTAL_URL", ""),
-			PostalAPIKey: env("POSTAL_API_KEY", ""),
-			SESRegion:    env("SES_REGION", "af-south-1"),
-			SESAccessKey: env("SES_ACCESS_KEY", ""),
-			SESSecretKey: env("SES_SECRET_KEY", ""),
-		},
-		SMS: SMSConfig{
-			Provider:         env("SMS_PROVIDER", "twilio"),
-			TwilioAccountSID: env("TWILIO_ACCOUNT_SID", ""),
-			TwilioAuthToken:  env("TWILIO_AUTH_TOKEN", ""),
-			TwilioFrom:       env("TWILIO_FROM", ""),
-		},
-		Push: PushConfig{
-			Provider:        env("PUSH_PROVIDER", "expo"),
-			ExpoAccessToken: env("EXPO_ACCESS_TOKEN", ""),
-		},
-		Storage: StorageConfig{
-			Provider:      env("STORAGE_PROVIDER", "minio"),
-			Endpoint:      env("STORAGE_ENDPOINT", ""),
-			AccessKey:     env("STORAGE_ACCESS_KEY", ""),
-			SecretKey:     env("STORAGE_SECRET_KEY", ""),
-			Bucket:        env("STORAGE_BUCKET", "tabibu-files"),
-			UseSSL:        envBool("STORAGE_USE_SSL", false),
-			Region:        env("STORAGE_REGION", "af-south-1"),
-			MaxUploadSize: envInt("STORAGE_MAX_UPLOAD_SIZE", 1024*1024*10), // Default 10MB
-		},
-		Broker: BrokerConfig{
-			Provider:   env("BROKER_PROVIDER", "rabbitmq"),
-			URL:        env("BROKER_URL", "amqp://guest:guest@localhost:5672/"),
-			MaxRetries: envInt("BROKER_MAX_RETRIES", 5),
-		},
-		Offline: OfflineConfig{
-			StorageTempDir: env("OFFLINE_STORAGE_DIR", "./offline-uploads/"),
-			MaxRetries:     envInt("OFFLINE_MAX_RETRIES", 10),
-			RetryInterval:  time.Duration(envInt("OFFLINE_RETRY_INTERVAL", 60)) * time.Second,
-		},
-		Notifications: NotificationsConfig{
-			EscalationThreshold: time.Duration(envInt("NOTIFICATIONS_ESCALATION_THRESHOLD_HOURS", 12)) * time.Hour,
-			EscalationInterval:  time.Duration(envInt("NOTIFICATIONS_ESCALATION_INTERVAL_HOURS", 1)) * time.Hour,
-		},
-		Auth: AuthConfig{
-			JWTSecret:       env("AUTH_JWT_SECRET", "dev-insecure-jwt-secret-change-me"),
-			TokenTTL:        time.Duration(envInt("AUTH_TOKEN_TTL_HOURS", 24)) * time.Hour,
-			SuperAdminEmail: env("AUTH_SUPER_ADMIN_EMAIL", ""),
-		},
+	v := viper.New()
+
+	// ── Config file ──────────────────────────────────────────────────────────
+	if cfgFile != "" {
+		v.SetConfigFile(cfgFile)
+	} else {
+		v.SetConfigName("tabibu")
+		v.SetConfigType("toml")
+		v.AddConfigPath(".")
+		v.AddConfigPath("/etc/tabibu/")
+	}
+	_ = v.ReadInConfig() // missing file is fine — fall back to env vars
+
+	// ── Env var convention ───────────────────────────────────────────────────
+	// New convention: TABIBU_SERVER_PORT → server.port, etc.
+	v.SetEnvPrefix("TABIBU")
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
+
+	// Backward-compat aliases for the old flat env var names used by existing
+	// .env files and Docker Compose environment: blocks.
+	bindLegacy(v, map[string]string{
+		"server.port":                              "PORT",
+		"server.log_location":                      "SERVER_LOGS",
+		"server.allowed_origin":                    "ALLOWED_URL",
+		"database.driver":                          "DB_DRIVER",
+		"database.url":                             "DB_URL",
+		"database.sqlite_path":                     "DB_SQLITE_PATH",
+		"auth.jwt_secret":                          "AUTH_JWT_SECRET",
+		"auth.token_ttl_hours":                     "AUTH_TOKEN_TTL_HOURS",
+		"auth.super_admin_email":                   "AUTH_SUPER_ADMIN_EMAIL",
+		"storage.provider":                         "STORAGE_PROVIDER",
+		"storage.local_storage_dir":                "STORAGE_LOCAL_STORAGE_DIR",
+		"storage.endpoint":                         "STORAGE_ENDPOINT",
+		"storage.access_key":                       "STORAGE_ACCESS_KEY",
+		"storage.secret_key":                       "STORAGE_SECRET_KEY",
+		"storage.bucket":                           "STORAGE_BUCKET",
+		"storage.use_ssl":                          "STORAGE_USE_SSL",
+		"storage.region":                           "STORAGE_REGION",
+		"storage.max_upload_bytes":                 "STORAGE_MAX_UPLOAD_SIZE",
+		"broker.provider":                          "BROKER_PROVIDER",
+		"broker.url":                               "BROKER_URL",
+		"broker.max_retries":                       "BROKER_MAX_RETRIES",
+		"email.provider":                           "EMAIL_PROVIDER",
+		"email.from":                               "EMAIL_FROM",
+		"email.postal_url":                         "POSTAL_URL",
+		"email.postal_api_key":                     "POSTAL_API_KEY",
+		"email.ses_region":                         "SES_REGION",
+		"email.ses_access_key":                     "SES_ACCESS_KEY",
+		"email.ses_secret_key":                     "SES_SECRET_KEY",
+		"sms.provider":                             "SMS_PROVIDER",
+		"sms.twilio_account_sid":                   "TWILIO_ACCOUNT_SID",
+		"sms.twilio_auth_token":                    "TWILIO_AUTH_TOKEN",
+		"sms.twilio_from":                          "TWILIO_FROM",
+		"push.provider":                            "PUSH_PROVIDER",
+		"push.expo_access_token":                   "EXPO_ACCESS_TOKEN",
+		"offline.max_retries":                      "OFFLINE_MAX_RETRIES",
+		"offline.retry_interval_seconds":           "OFFLINE_RETRY_INTERVAL",
+		"notifications.escalation_threshold_hours": "NOTIFICATIONS_ESCALATION_THRESHOLD_HOURS",
+		"notifications.escalation_interval_hours":  "NOTIFICATIONS_ESCALATION_INTERVAL_HOURS",
+	})
+
+	// ── Defaults ─────────────────────────────────────────────────────────────
+	v.SetDefault("server.port", "8080")
+	v.SetDefault("server.log_location", "./logs/")
+	v.SetDefault("server.allowed_origin", "*")
+	v.SetDefault("database.driver", "postgres")
+	v.SetDefault("database.sqlite_path", "./tabibu.db")
+	v.SetDefault("auth.jwt_secret", "dev-insecure-jwt-secret-change-me")
+	v.SetDefault("auth.token_ttl_hours", 24)
+	v.SetDefault("auth.super_admin_email", "")
+	v.SetDefault("storage.provider", "local")
+	v.SetDefault("storage.local_storage_dir", "./storage/")
+	v.SetDefault("storage.bucket", "")
+	v.SetDefault("storage.use_ssl", false)
+	v.SetDefault("storage.region", "")
+	v.SetDefault("storage.max_upload_bytes", 1024*1024*10)
+	v.SetDefault("broker.provider", "sqlite")
+	v.SetDefault("broker.url", "amqp://guest:guest@localhost:5672/")
+	v.SetDefault("broker.max_retries", 5)
+	v.SetDefault("email.provider", "")
+	v.SetDefault("email.ses_region", "")
+	v.SetDefault("sms.provider", "")
+	v.SetDefault("push.provider", "expo")
+	v.SetDefault("offline.max_retries", 10)
+	v.SetDefault("offline.retry_interval_seconds", 60)
+	v.SetDefault("notifications.escalation_threshold_hours", 12)
+	v.SetDefault("notifications.escalation_interval_hours", 1)
+
+	// ── Unmarshal ─────────────────────────────────────────────────────────────
+	var cfg Config
+	if err := v.Unmarshal(&cfg); err != nil {
+		panic("config: failed to unmarshal: " + err.Error())
+	}
+
+	// Convert integer hour/second fields to time.Duration
+	cfg.Auth.TokenTTL = time.Duration(cfg.Auth.TokenTTLHours) * time.Hour
+	cfg.Offline.RetryInterval = time.Duration(cfg.Offline.RetrySeconds) * time.Second
+	cfg.Notifications.EscalationThreshold = time.Duration(cfg.Notifications.ThresholdHours) * time.Hour
+	cfg.Notifications.EscalationInterval = time.Duration(cfg.Notifications.IntervalHours) * time.Hour
+
+	return &cfg
+}
+
+func bindLegacy(v *viper.Viper, aliases map[string]string) {
+	for key, envVar := range aliases {
+		_ = v.BindEnv(key, envVar)
 	}
 }
 
 // GoDotEnvVariable is kept for any callers that predate the Config struct.
 func GoDotEnvVariable(key string) string {
-	if os.Getenv("PRODUCTION") != "true" {
-		_ = godotenv.Load(".env")
-	}
-	return os.Getenv(key)
-}
-
-func env(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
-func envInt(key string, fallback int) int {
-	v := os.Getenv(key)
-	if v == "" {
-		return fallback
-	}
-	i, err := strconv.Atoi(v)
-	if err != nil {
-		return fallback
-	}
-	return i
-}
-
-func envBool(key string, fallback bool) bool {
-	v := os.Getenv(key)
-	if v == "" {
-		return fallback
-	}
-	b, err := strconv.ParseBool(v)
-	if err != nil {
-		return fallback
-	}
-	return b
+	v := viper.New()
+	v.AutomaticEnv()
+	return v.GetString(key)
 }

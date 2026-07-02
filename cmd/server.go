@@ -1,0 +1,366 @@
+package cmd
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/cors"
+	"github.com/BryanMwangi/pine/limiter"
+	"github.com/BryanMwangi/pine/logger"
+	"github.com/spf13/viper"
+
+	"github.com/Nexus-Labs-254/Tabibu-Server/config"
+	"github.com/Nexus-Labs-254/Tabibu-Server/db"
+	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
+	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/billing"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/clinical"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/concepts"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/forms"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/inventory"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/orders"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/persons"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/pharmacy"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/visits"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
+	brokerKafka "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/kafka"
+	brokerRabbitMQ "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/rabbitmq"
+	brokerSQLite "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/watermillsqlite"
+	pkgcron "github.com/Nexus-Labs-254/Tabibu-Server/pkg/cron"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/expo"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/postal"
+	notifySES "github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/ses"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/twilio"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/offline"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/rbac"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage"
+	localstore "github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage/providers/local"
+	miniostore "github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage/providers/minio"
+	s3store "github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage/providers/s3"
+)
+
+// Run starts the Tabibu HTTP server with the provided config. It is called by
+// the CLI's `tabibu server start` command. The config is loaded once before
+// Run is called; viper.WatchConfig() inside Run handles hot-reload of settings
+// that don't require a full restart (api_keys, super_admin_email, allowed_origin).
+func Run(ctx context.Context, cfg *config.Config) error {
+	logger.Init(cfg.Server.LogLocation+"tabibu-server.log", 1000)
+
+	// SIGHUP handler: replace the running process with a fresh copy of itself
+	// (same PID, re-reads config). Used by `tabibu server restart` locally and
+	// by the POST /v1/api/server/restart endpoint for remote callers.
+	sighup := make(chan os.Signal, 1)
+	signal.Notify(sighup, syscall.SIGHUP)
+	go func() {
+		for range sighup {
+			logger.Info("Server restarting (SIGHUP received)...")
+			exe, err := os.Executable()
+			if err != nil {
+				logger.Error("server: restart: get executable: ", err.Error())
+				continue
+			}
+			// syscall.Exec replaces the current process image in-place — same
+			// PID, fresh config read, no fork. Existing connections are dropped.
+			if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
+				logger.Error("server: restart: exec: ", err.Error())
+			}
+		}
+	}()
+
+	database, err := db.Connect(cfg.DB)
+	if err != nil {
+		return fmt.Errorf("server: connect to database: %w", err)
+	}
+
+	// Network monitor — tracks connectivity state for all offline wrappers.
+	netmon := netstatus.New()
+	go netmon.Start(ctx)
+
+	// Offline queue — shared watermill-sqlite bus.
+	offlineQ, err := offline.New(database.SQLite, cfg.Offline.MaxRetries, cfg.Offline.RetryInterval)
+	if err != nil {
+		return fmt.Errorf("server: init offline queue: %w", err)
+	}
+
+	emailSender, err := newEmailSender(ctx, cfg.Email, offlineQ, netmon)
+	if err != nil {
+		return fmt.Errorf("server: init email sender: %w", err)
+	}
+
+	smsSender, err := newSMSSender(cfg.SMS, offlineQ, netmon)
+	if err != nil {
+		return fmt.Errorf("server: init SMS sender: %w", err)
+	}
+
+	pushSender, err := newPushSender(cfg.Push, offlineQ, netmon)
+	if err != nil {
+		return fmt.Errorf("server: init push sender: %w", err)
+	}
+
+	objectStore, err := newObjectStore(ctx, cfg.Storage, offlineQ, netmon)
+	if err != nil {
+		return fmt.Errorf("server: init object store: %w", err)
+	}
+
+	messageBroker, err := newBroker(cfg.Broker, database.SQLite, offlineQ, netmon)
+	if err != nil {
+		return fmt.Errorf("server: init message broker: %w", err)
+	}
+
+	go offlineQ.Run(ctx)
+
+	deps := module.Deps{
+		DB:        database,
+		Email:     emailSender,
+		SMS:       smsSender,
+		Push:      pushSender,
+		Store:     objectStore,
+		Broker:    messageBroker,
+		NetStatus: netmon,
+	}
+
+	deps.Auth = module.AuthDeps{
+		Middleware:      middlewares.Authenticate(cfg.Auth.JWTSecret),
+		SuperAdminEmail: cfg.Auth.SuperAdminEmail,
+		JWTSecret:       cfg.Auth.JWTSecret,
+		TokenTTL:        cfg.Auth.TokenTTL,
+		APIKeys:         &cfg.APIKeys,
+	}
+
+	adminModule := admin.New(deps)
+	deps.Auth.RBAC = rbac.New(adminModule)
+
+	app := pine.New(pine.Config{
+		WriteTimeout: 100 * time.Second,
+		BodyLimit:    int64(cfg.Storage.MaxUploadSize),
+	})
+
+	app.Use(cors.New(cors.Config{
+		AllowedOrigins:   []string{cfg.Server.AllowedOrigin},
+		AllowedHeaders:   "Origin, Content-Type, Authorisation",
+		AllowCredentials: true,
+		MaxAge:           300,
+	}))
+
+	app.Use(limiter.New(limiter.Config{
+		MaxRequests: 100,
+		Window:      time.Second,
+		ShowHeader:  false,
+	}))
+
+	app.Use(middlewares.CheckFileSize(cfg.Storage))
+
+	app.Get("/health", func(c *pine.Ctx) error {
+		sqlDB, err := database.ORM.DB()
+		if err != nil || sqlDB.PingContext(c.Context()) != nil {
+			return c.Status(http.StatusServiceUnavailable).JSON(map[string]string{"status": "unhealthy"})
+		}
+		return c.JSON(map[string]string{"status": "ok"})
+	})
+
+	v1 := app.Group("/v1")
+	// /v1/api is gated by API-key auth only (no JWT required) — intended for
+	// the CLI and future SDKs. Modules opt in by implementing APIModule.
+	v1api := app.Group("/v1/api", middlewares.AuthenticateAPIKey(&cfg.APIKeys))
+
+	// Server control routes — registered here (not via a module) because they are
+	// server infrastructure, not domain logic. Both work in remote mode via API
+	// key; local mode uses the PID file instead (cli/server.go).
+	//
+	// Stop: calls the same shutdown sequence as SIGTERM — Pine's ServeShutDown +
+	// DB/broker cleanup — using the variables already in scope as closures.
+	v1api.Post("/server/stop", func(c *pine.Ctx) error {
+		go func() {
+			time.Sleep(100 * time.Millisecond) // let the response reach the client
+			timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := gracefulShutdown(timeout, database, messageBroker); err != nil {
+				logger.Error("server stop: ", err.Error())
+			}
+			_ = app.ServeShutDown(timeout)
+		}()
+		return c.JSON(map[string]string{"status": "shutting down"})
+	})
+	// Restart: sends SIGHUP to self; the SIGHUP goroutine above handles it by
+	// calling syscall.Exec to replace the process in-place (same PID, fresh
+	// config read, existing connections dropped).
+	v1api.Post("/server/restart", func(c *pine.Ctx) error {
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			_ = syscall.Kill(os.Getpid(), syscall.SIGHUP)
+		}()
+		return c.JSON(map[string]string{"status": "restarting"})
+	})
+
+	mods := []module.Module{
+		adminModule,
+		patients.New(deps),
+		pharmacy.New(deps),
+		billing.New(deps),
+		clinical.New(deps),
+		concepts.New(deps),
+		forms.New(deps),
+		inventory.New(deps),
+		orders.New(deps),
+		persons.New(deps),
+		visits.New(deps),
+		notifications.New(deps, notifications.Config{
+			EscalationThreshold: cfg.Notifications.EscalationThreshold,
+			EscalationInterval:  cfg.Notifications.EscalationInterval,
+		}),
+	}
+
+	cronRunner := pkgcron.New()
+	for _, mod := range mods {
+		mod.RegisterRoutes(v1)
+		if am, ok := mod.(module.APIModule); ok {
+			am.RegisterAPIRoutes(v1api)
+		}
+		if sm, ok := mod.(module.SubscribingModule); ok {
+			sm.RegisterSubscriptions(ctx, messageBroker)
+		}
+		if cm, ok := mod.(module.CronModule); ok {
+			cm.RegisterJobs(cronRunner)
+		}
+	}
+	cronRunner.Start()
+
+	// Hot-reload: when tabibu.toml changes on disk, re-read settings that
+	// don't require a full restart. The api_keys pointer in AuthDeps already
+	// references cfg.APIKeys, so the next request after a Viper re-read will
+	// see the updated key list without any restart.
+	viper.WatchConfig()
+
+	ch := make(chan error, 1)
+	go func() {
+		logger.Success("Server started on port " + cfg.Server.Port)
+		ch <- app.Start(":" + cfg.Server.Port)
+	}()
+
+	select {
+	case <-ctx.Done():
+		logger.Info("Server shutting down gracefully...")
+		timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := gracefulShutdown(timeout, database, messageBroker); err != nil {
+			logger.Error("Error during shutdown: ", err.Error())
+		}
+		if err := app.ServeShutDown(ctx); err != nil {
+			logger.Error("Error stopping server: ", err.Error())
+		}
+
+	case err := <-ch:
+		if err != nil {
+			return fmt.Errorf("server: %w", err)
+		}
+	}
+
+	close(ch)
+	logger.Success("Server stopped")
+	return nil
+}
+
+func newBroker(cfg config.BrokerConfig, sqliteDB *sql.DB, q *offline.Queue, mon *netstatus.Monitor) (broker.Broker, error) {
+	switch cfg.Provider {
+	case "", "sqlite":
+		return brokerSQLite.New(sqliteDB)
+	case "rabbitmq":
+		if cfg.URL == "" {
+			return nil, fmt.Errorf("rabbitmq requires broker.url")
+		}
+		return brokerRabbitMQ.New(cfg.URL, cfg.MaxRetries, q, mon)
+	case "kafka":
+		if cfg.URL == "" {
+			return nil, fmt.Errorf("kafka requires broker.url")
+		}
+		return brokerKafka.New(cfg.URL, cfg.MaxRetries, q, mon), nil
+	default:
+		return nil, fmt.Errorf("unknown broker provider %q", cfg.Provider)
+	}
+}
+
+func newEmailSender(ctx context.Context, cfg config.EmailConfig, q *offline.Queue, mon *netstatus.Monitor) (notify.EmailSender, error) {
+	switch cfg.Provider {
+	case "", "disabled", "none":
+		return nil, nil
+	case "postal":
+		if cfg.PostalURL == "" || cfg.PostalAPIKey == "" {
+			return nil, fmt.Errorf("postal requires email.postal_url and POSTAL_API_KEY")
+		}
+		return postal.New(cfg.PostalURL, cfg.PostalAPIKey, cfg.From, q, mon), nil
+	case "ses":
+		if cfg.From == "" {
+			return nil, fmt.Errorf("ses requires email.from")
+		}
+		return notifySES.New(ctx, cfg.SESRegion, cfg.From, cfg.SESAccessKey, cfg.SESSecretKey, q, mon)
+	default:
+		return nil, fmt.Errorf("unknown email provider %q", cfg.Provider)
+	}
+}
+
+func newSMSSender(cfg config.SMSConfig, q *offline.Queue, mon *netstatus.Monitor) (notify.SMSSender, error) {
+	switch cfg.Provider {
+	case "", "disabled", "none":
+		return nil, nil
+	case "twilio":
+		if cfg.TwilioAccountSID == "" || cfg.TwilioAuthToken == "" {
+			return nil, fmt.Errorf("twilio requires TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN")
+		}
+		return twilio.New(cfg.TwilioAccountSID, cfg.TwilioAuthToken, cfg.TwilioFrom, q, mon), nil
+	default:
+		return nil, fmt.Errorf("unknown SMS provider %q", cfg.Provider)
+	}
+}
+
+func newPushSender(cfg config.PushConfig, q *offline.Queue, mon *netstatus.Monitor) (notify.PushSender, error) {
+	switch cfg.Provider {
+	case "expo":
+		return expo.New(q, mon), nil
+	default:
+		return nil, fmt.Errorf("unknown push provider %q", cfg.Provider)
+	}
+}
+
+func newObjectStore(ctx context.Context, cfg config.StorageConfig, q *offline.Queue, mon *netstatus.Monitor) (storage.ObjectStore, error) {
+	switch cfg.Provider {
+	case "", "local":
+		return localstore.New(cfg.LocalStorageDir)
+	case "minio":
+		if cfg.Endpoint == "" {
+			return nil, fmt.Errorf("minio requires storage.endpoint")
+		}
+		return miniostore.New(cfg.Endpoint, cfg.AccessKey, cfg.SecretKey, cfg.Bucket, cfg.UseSSL, q, mon, cfg.LocalStorageDir)
+	case "s3":
+		if cfg.Bucket == "" {
+			return nil, fmt.Errorf("s3 requires storage.bucket")
+		}
+		return s3store.New(ctx, cfg.Region, cfg.Bucket, cfg.AccessKey, cfg.SecretKey, q, mon, cfg.LocalStorageDir)
+	default:
+		return nil, fmt.Errorf("unknown storage provider %q", cfg.Provider)
+	}
+}
+
+func gracefulShutdown(_ context.Context, database *db.DB, messageBroker broker.Broker) error {
+	logger.Info("Closing database connection...")
+	database.Close()
+	logger.Success("Database connection closed.")
+	logger.Info("Closing message broker connection...")
+	if err := messageBroker.Close(); err != nil {
+		logger.Error("Error closing broker: ", err.Error())
+	} else {
+		logger.Success("Message broker connection closed.")
+	}
+	return nil
+}
