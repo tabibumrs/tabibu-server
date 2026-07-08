@@ -1,7 +1,9 @@
 package admin
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/Nexus-Labs-254/Tabibu-Server/cli"
@@ -19,19 +21,80 @@ func usersCmd() *cobra.Command {
 		usersGetCmd(),
 		usersGetByEmailCmd(),
 		usersResetPasswordCmd(),
+		usersUnlockCmd(),
 		usersActivateCmd(),
 		usersDeactivateCmd(),
 	)
 	return cmd
 }
 
+// addUserLookupFlags registers --username and --email on cmd, for commands
+// that resolve a target user without requiring the caller to already know
+// their UUID. Every RunE that uses these must call resolveUserID.
+func addUserLookupFlags(cmd *cobra.Command, username, email *string) {
+	cmd.Flags().StringVar(username, "username", "", "target user's username (looked up via /admin/users/by-username)")
+	cmd.Flags().StringVar(email, "email", "", "target user's email (looked up via /admin/users/by-email); ignored if --username is also set")
+}
+
+// resolveUserID returns the target user's ID: the positional id if provided,
+// otherwise resolves --username or --email via the by-username/by-email
+// lookup routes. --username takes priority when both are set, to avoid
+// undefined behavior from conflicting flags.
+func resolveUserID(client *cli.APIClient, id, username, email string) (string, error) {
+	if id != "" {
+		return id, nil
+	}
+	if username == "" && email == "" {
+		return "", fmt.Errorf("provide <id>, --username, or --email")
+	}
+
+	var path string
+	switch {
+	case username != "":
+		path = "/admin/users/by-username/" + username
+	case email != "":
+		path = "/admin/users/by-email/" + email
+	default:
+		return "", fmt.Errorf("provide <id>, --username, or --email")
+	}
+
+	resp, err := client.Do(http.MethodGet, path, nil)
+	if err != nil {
+		return "", fmt.Errorf("resolve user: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 400 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(body, &e)
+		if e.Error != "" {
+			return "", fmt.Errorf("resolve user (%d): %s", resp.StatusCode, e.Error)
+		}
+		return "", fmt.Errorf("resolve user failed (%d)", resp.StatusCode)
+	}
+
+	var u struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(body, &u); err != nil {
+		return "", fmt.Errorf("resolve user: parse response: %w", err)
+	}
+	if u.ID == "" {
+		return "", fmt.Errorf("resolve user: empty id in response")
+	}
+	return u.ID, nil
+}
+
 func usersCreateCmd() *cobra.Command {
 	var (
 		givenName, familyName, sex, salutation string
-		email, phone                            string
-		username, password                      string
-		roleID                                  int
-		departmentID                            int64
+		email, phone                           string
+		username, password                     string
+		roleID                                 int
+		departmentID                           int64
 	)
 	c := &cobra.Command{
 		Use:   "create",
@@ -118,16 +181,25 @@ func usersListCmd() *cobra.Command {
 }
 
 func usersGetCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "get <id>",
-		Short: "Get a user by ID",
-		Args:  cobra.ExactArgs(1),
+	var username, email string
+	c := &cobra.Command{
+		Use:   "get [id]",
+		Short: "Get a user by ID, --username, or --email",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodGet, "/admin/users/"+args[0], nil)
+			var id string
+			if len(args) > 0 {
+				id = args[0]
+			}
+			id, err = resolveUserID(client, id, username, email)
+			if err != nil {
+				return fmt.Errorf("users get: %w", err)
+			}
+			resp, err := client.Do(http.MethodGet, "/admin/users/"+id, nil)
 			if err != nil {
 				return fmt.Errorf("users get: %w", err)
 			}
@@ -135,6 +207,8 @@ func usersGetCmd() *cobra.Command {
 			return cli.PrintJSON(cmd, resp)
 		},
 	}
+	addUserLookupFlags(c, &username, &email)
+	return c
 }
 
 func usersGetByEmailCmd() *cobra.Command {
@@ -161,18 +235,26 @@ func usersGetByEmailCmd() *cobra.Command {
 }
 
 func usersResetPasswordCmd() *cobra.Command {
-	var password string
+	var password, username, email string
 	c := &cobra.Command{
-		Use:   "reset-password <id>",
-		Short: "Reset a user's password",
-		Args:  cobra.ExactArgs(1),
+		Use:   "reset-password [id]",
+		Short: "Reset a user's password, identified by ID, --username, or --email",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
 				return err
 			}
+			var id string
+			if len(args) > 0 {
+				id = args[0]
+			}
+			id, err = resolveUserID(client, id, username, email)
+			if err != nil {
+				return fmt.Errorf("users reset-password: %w", err)
+			}
 			body := map[string]string{"password": password}
-			resp, err := client.Do(http.MethodPost, "/admin/users/"+args[0]+"/reset-password", body)
+			resp, err := client.Do(http.MethodPost, "/admin/users/"+id+"/reset-password", body)
 			if err != nil {
 				return fmt.Errorf("users reset-password: %w", err)
 			}
@@ -182,20 +264,61 @@ func usersResetPasswordCmd() *cobra.Command {
 	}
 	c.Flags().StringVar(&password, "password", "", "new password")
 	_ = c.MarkFlagRequired("password")
+	addUserLookupFlags(c, &username, &email)
 	return c
 }
 
-func usersActivateCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "activate <id>",
-		Short: "Activate a user account",
-		Args:  cobra.ExactArgs(1),
+func usersUnlockCmd() *cobra.Command {
+	var username, email string
+	c := &cobra.Command{
+		Use:   "unlock [id]",
+		Short: "Clear an account's failed-login count and lockout, identified by ID, --username, or --email",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodPut, "/admin/users/"+args[0]+"/active", map[string]bool{"active": true})
+			var id string
+			if len(args) > 0 {
+				id = args[0]
+			}
+			id, err = resolveUserID(client, id, username, email)
+			if err != nil {
+				return fmt.Errorf("users unlock: %w", err)
+			}
+			resp, err := client.Do(http.MethodPost, "/admin/users/"+id+"/unlock", nil)
+			if err != nil {
+				return fmt.Errorf("users unlock: %w", err)
+			}
+			defer resp.Body.Close()
+			return cli.CheckResponse(resp, "user unlocked")
+		},
+	}
+	addUserLookupFlags(c, &username, &email)
+	return c
+}
+
+func usersActivateCmd() *cobra.Command {
+	var username, email string
+	c := &cobra.Command{
+		Use:   "activate [id]",
+		Short: "Activate a user account, identified by ID, --username, or --email",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := cli.ResolveRemoteClient(cmd)
+			if err != nil {
+				return err
+			}
+			var id string
+			if len(args) > 0 {
+				id = args[0]
+			}
+			id, err = resolveUserID(client, id, username, email)
+			if err != nil {
+				return fmt.Errorf("users activate: %w", err)
+			}
+			resp, err := client.Do(http.MethodPut, "/admin/users/"+id+"/active", map[string]bool{"active": true})
 			if err != nil {
 				return fmt.Errorf("users activate: %w", err)
 			}
@@ -203,19 +326,30 @@ func usersActivateCmd() *cobra.Command {
 			return cli.CheckResponse(resp, "user activated")
 		},
 	}
+	addUserLookupFlags(c, &username, &email)
+	return c
 }
 
 func usersDeactivateCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "deactivate <id>",
-		Short: "Deactivate a user account",
-		Args:  cobra.ExactArgs(1),
+	var username, email string
+	c := &cobra.Command{
+		Use:   "deactivate [id]",
+		Short: "Deactivate a user account, identified by ID, --username, or --email",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodPut, "/admin/users/"+args[0]+"/active", map[string]bool{"active": false})
+			var id string
+			if len(args) > 0 {
+				id = args[0]
+			}
+			id, err = resolveUserID(client, id, username, email)
+			if err != nil {
+				return fmt.Errorf("users deactivate: %w", err)
+			}
+			resp, err := client.Do(http.MethodPut, "/admin/users/"+id+"/active", map[string]bool{"active": false})
 			if err != nil {
 				return fmt.Errorf("users deactivate: %w", err)
 			}
@@ -223,5 +357,6 @@ func usersDeactivateCmd() *cobra.Command {
 			return cli.CheckResponse(resp, "user deactivated")
 		},
 	}
+	addUserLookupFlags(c, &username, &email)
+	return c
 }
-

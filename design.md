@@ -26,9 +26,11 @@ Modules communicate via a shared message broker — never by direct import of co
    are behind Go interfaces in `pkg/`. Swap providers via `tabibu.toml` or an env var override;
    no code changes required.
 5. **GORM for all database operations.** All persistence goes through `*gorm.DB`. GORM models are
-   internal to each module's `repo/` package — domain types in `models/` carry no GORM tags. The
-   dialect (postgres vs sqlite) is selected at startup by `DB_DRIVER`; repo implementations are
-   identical across both.
+   internal to each module's `repo/` package — domain types in `models/` carry no GORM tags.
+   Postgres is the only ORM target today — `database.driver`/`DB_DRIVER` is reserved for future
+   dual-dialect support but is not currently read anywhere in the code. SQLite (`DB_SQLITE_PATH`)
+   is a separate, always-present connection used for the offline queue (§14) and, optionally, the
+   SQLite broker provider (§6) — never as an alternate primary schema target.
 6. **Compile-time safety over runtime discovery.** Every interface implementation is verified with a
    `var _ Interface = (*Concrete)(nil)` guard at the bottom of the declaration.
 
@@ -326,9 +328,63 @@ the relevant factory in `cmd/server.go`, and document the new config key in `con
 
 - Routes are registered under `/v1` in `RegisterRoutes(*pine.Group)`.
 - `v1.Group("/patients")` scopes all routes for the module.
-- Handlers return `error`. Use `c.Status(http.StatusXxx).JSON(payload)` for responses.
+- Handlers return `error`. Use `c.Status(http.StatusXxx).JSON(payload)` for success responses.
 - Bind request bodies with Pine's JSON binding. Validate at the handler boundary — never in
   the repo layer.
+
+### Error responses — always `pkg/apierr.Error` / `h.Error`, one code per meaning
+
+Every error response — in handlers **and** middleware — goes through `pkg/apierr`, never a
+handwritten `c.Status(code).JSON(map[string]string{"error": ...})` literal, and never a
+`Respond(c, status, code, "some literal message")` call with an inline message. Instead,
+every fixed-meaning error is a named `Code` constant declared once in `pkg/apierr/codes.go`,
+each self-registering its own `(status, message)` pair:
+
+```go
+// pkg/apierr/codes.go
+var CodeIDRequired = newCode("id_required", http.StatusBadRequest, "id is required")
+```
+
+Call sites pass only the code — never a status or message literal:
+
+```go
+// In a handler — Handler embeds apierr.Responder, so h.Error is available:
+if id == "" {
+    return h.Error(c, apierr.CodeIDRequired)
+}
+
+// In middleware — no Handler struct to embed into, call the package function directly:
+return apierr.Error(c, apierr.CodeMissingToken)
+
+// Internal/unexpected error (DB failure, etc.) — pass the real error as the optional
+// trailing argument. It's logged server-side; the client only ever sees CodeInternal's
+// generic message. Never format err.Error() into a message string yourself — that's
+// exactly the internal-detail leak (DB errors, file paths) this exists to prevent.
+if err != nil {
+    return h.Error(c, apierr.CodeInternal, err)
+}
+```
+
+`Error(c *pine.Ctx, code Code, err ...error) error` looks up `code`'s registered status and
+message from the catalog and writes the response — the single function every code-based error
+response goes through, whether or not it carries a wrapped `err`. `h.Error` (via the
+`apierr.Responder` type every module's `Handler` struct embeds) is pure ergonomics — same
+function, promoted so handlers can write `h.Error(...)` instead of `apierr.Error(...)`.
+
+**One `Code` per distinct meaning — this is the entire point.** Do not reuse an existing code
+for a new, different message; mint a new one in `codes.go` instead. A future public
+error-code lookup table (`code → what it means`) is only useful if that mapping is fixed —
+reusing `CodeInvalidRequest` for both "id is required" and "unknown policy: X" would make the
+table meaningless. Response shape: `{ "error": "<message>", "code": "<registered code>" }`.
+
+`Respond(c, status, code, message)` still exists as the low-level primitive `Error` is built
+on, and stays public **only** as an escape hatch for the rare call site where the message is
+genuinely dynamic at runtime — forwarding an upstream error verbatim, echoing back a caller's
+invalid input (e.g. `"unknown policy: " + req.Policy`). These sites tag themselves with one of
+the generic fallback codes (`CodeInvalidRequest`, `CodeUnauthorized`, `CodeNotFound`,
+`CodeConflict`) since there's no fixed message to name a specific code after. Reaching for
+`Respond` directly, or for a generic fallback code, should be rare — a recurring case belongs
+in the catalog with its own name.
 
 ### Route prefixes
 
@@ -423,6 +479,7 @@ field is always redundant and must not be written.
 | Where are topic strings?         | `modules/<name>/messaging/constants.go` in the **publishing** module                                                                                               |
 | Where are event payloads?        | `modules/<name>/messaging/events.go` in the **publishing** module                                                                                                  |
 | Where are privilege constants?   | `modules/<name>/privileges/privileges.go` in the owning module                                                                                                     |
+| How do I return an error?        | `h.Error(c, apierr.CodeX)` / `apierr.Error(c, apierr.CodeX)`, add `err` as a trailing arg for internal errors (§8) — never an inline `map[string]string{"error": ...}` or a literal message |
 | Where do I add a provider?       | `pkg/<pkg>/providers/<name>/` + a case in `cmd/server.go`                                                                                                          |
 | Where do I add a config setting? | `config/config.go` (Viper key + default) + `tabibu-example.toml`                                                                                                   |
 | Where is the module registered?  | `mods` slice in `cmd/server.go`                                                                                                                                    |
@@ -877,6 +934,35 @@ logging in immediately grants super_admin with no further setup.
 | `AUTH_JWT_SECRET`        | insecure dev value | Signs/verifies JWTs — always override outside dev |
 | `AUTH_TOKEN_TTL_HOURS`   | `24`               | JWT lifetime                                      |
 | `AUTH_SUPER_ADMIN_EMAIL` | _(required)_       | Compared at login, never stored                   |
+
+### Token expiry — no refresh flow
+
+`AUTH_TOKEN_TTL_HOURS` is enforced automatically: `jwt/v5`'s `ParseToken`
+(`pkg/auth/jwt.go`) rejects an expired token's `exp` claim on every request
+through `middlewares.Authenticate`, with no separate expiry check needed.
+There is no refresh-token endpoint — when a token expires, the client
+re-authenticates with credentials via `POST /v1/account/login` to get a new
+one. This is a deliberate simplification, not a gap: a single JWT with a
+fixed TTL is enough for the current client model, and adding refresh tokens
+(issuance, storage, rotation) is a real feature to revisit only if session
+longevity becomes a problem in practice.
+
+### Login rate limiting and account lockout
+
+`POST /v1/account/login` sits behind its own rate limiter (10 requests per
+IP per minute) — a stricter, dedicated `pine/limiter` instance separate from
+the global one, scoped via its own `Group()` call (`modules/admin/admin.go`)
+per the "one `Group()` per differing middleware requirement" rule above.
+
+Independently, each user account tracks `failed_login_attempts` and
+`locked_until` (`users` table). Five consecutive failed logins locks the
+account for 15 minutes; a successful login resets the counter. Both the
+rate-limit and lockout thresholds are hardcoded Tabibu policy constants
+(`modules/admin/admin.go`, `modules/admin/repo/authenticate.go`,
+`pkg/auth/password.go`), not `tabibu.toml`/env-var configuration — an
+operator must not be able to loosen them. A locked account gets a distinct
+`423 account_locked` response rather than the generic `401`, favoring
+usability over strict enumeration-resistance.
 
 ---
 

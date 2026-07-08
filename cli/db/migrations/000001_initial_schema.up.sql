@@ -239,6 +239,8 @@ CREATE TABLE "public"."users" (
     "retire_reason" text,
     "department_id" bigint NOT NULL,
     "specialty" int,
+    "failed_login_attempts" int NOT NULL DEFAULT 0,
+    "locked_until" timestamptz,
     PRIMARY KEY ("id")
 );
 
@@ -1460,7 +1462,7 @@ CREATE TABLE "public"."extensions" (
     "description"         text        NOT NULL DEFAULT '',
     "author"              text        NOT NULL DEFAULT '',
     "category"            text        NOT NULL DEFAULT 'other',
-    "required_privilege"  text,
+    "required_privileges" jsonb       NOT NULL DEFAULT '[]',
     "subscribe_events"    jsonb       NOT NULL DEFAULT '[]',
     "status"              text        NOT NULL DEFAULT 'installed',
     "is_enabled"          bool        NOT NULL DEFAULT true,

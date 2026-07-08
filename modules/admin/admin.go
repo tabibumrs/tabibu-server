@@ -4,11 +4,19 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/limiter"
 	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
 	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/handlers"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/privileges"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/repo"
+)
+
+// loginRateLimitMax/Window are hardcoded Tabibu security policy, not
+// operator configuration — same rationale as pkg/auth.PasswordMinLength.
+const (
+	loginRateLimitMax    = 10
+	loginRateLimitWindow = time.Minute
 )
 
 type Service = repo.Repository
@@ -33,12 +41,30 @@ func New(deps module.Deps) *Module {
 	}
 }
 
+// SetRBAC backfills the RBAC checker built from this module after
+// construction. cmd/server.go builds rbac.New(adminModule) using the module
+// itself as the Store, so it can only exist after New returns — at which
+// point deps.Auth was already copied by value, leaving m.auth.RBAC nil.
+// Without this, any admin handler that consults m.auth.RBAC directly
+// (bypassing the super_admin short-circuit in RequirePrivilege) panics on a
+// nil checker.
+func (m *Module) SetRBAC(rbac module.RBACChecker) { m.auth.RBAC = rbac }
+
 func (m *Module) Name() string { return "admin" }
 
 func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	h := handlers.New(m.Repository, m.auth.RBAC, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.devMode)
 
-	v1.Post("/account/login", h.Login)
+	// Login gets its own Group() call since it needs a different middleware
+	// requirement (rate limiter, no auth) than the sibling /account group
+	// below (auth middleware, no rate limiter) — §17 of design.md.
+	loginGroup := v1.Group("/account", limiter.New(limiter.Config{
+		MaxRequests: loginRateLimitMax,
+		Window:      loginRateLimitWindow,
+		ShowHeader:  true, // legitimate clients get X-RateLimit-* headers to back off intelligently
+	}))
+	loginGroup.Post("/login", h.Login)
+
 	v1.Post("/account/logout", h.Logout)
 
 	account := v1.Group("/account", m.auth.Middleware)
@@ -48,11 +74,13 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	viewUsers.Get("/users", h.ListUsers)
 	viewUsers.Get("/users/:id", h.GetUser)
 	viewUsers.Get("/users/by-email/:email", h.GetUserByEmail)
+	viewUsers.Get("/users/by-username/:username", h.GetUserByUsername)
 
 	manageUsers := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageUsers))
 	manageUsers.Post("/users", h.CreateUser)
 	manageUsers.Post("/users/full", h.CreateUserWithPerson)
 	manageUsers.Put("/users/:id/active", h.SetUserActive)
+	manageUsers.Post("/users/:id/unlock", h.UnlockUser)
 
 	viewRoles := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ViewRoles))
 	viewRoles.Get("/roles", h.ListRoles)
@@ -86,10 +114,12 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Get("/users", h.ListUsers)
 	g.Get("/users/:id", h.GetUser)
 	g.Get("/users/by-email/:email", h.GetUserByEmail)
+	g.Get("/users/by-username/:username", h.GetUserByUsername)
 	g.Post("/users", h.CreateUser)
 	g.Post("/users/full", h.CreateUserWithPerson)
 	g.Post("/users/:id/reset-password", h.ResetPassword)
 	g.Put("/users/:id/active", h.SetUserActive)
+	g.Post("/users/:id/unlock", h.UnlockUser)
 
 	g.Get("/roles", h.ListRoles)
 	g.Get("/roles/:id", h.GetRole)

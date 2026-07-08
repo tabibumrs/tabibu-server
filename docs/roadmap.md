@@ -10,16 +10,16 @@ a nice-to-have. Work through phases in order; items within a phase can be done i
 
 All modules must have real tables before handlers can do real work.
 
-- [ ] Migration: `persons` table
-- [ ] Migration: `patients` table
-- [ ] Migration: `visits` table (encounter records)
-- [ ] Migration: `clinical` table (consultation notes / SOAP)
-- [ ] Migration: `orders` table (drug, lab, imaging orders)
-- [ ] Migration: `billing` table (invoices, line items, payments)
-- [ ] Migration: `inventory` table (stock items, batches)
-- [ ] Migration: `notifications` table
-- [ ] Migration: `audit_logs` table (already modelled — needs migration)
-- [ ] Verify all existing migrations run cleanly on a fresh database (`tabibu db migrate up`)
+- [x] Migration: `persons` table
+- [x] Migration: `patients` table
+- [x] Migration: `visits` table (encounter records)
+- [x] Migration: `clinical` table (consultation notes / SOAP)
+- [x] Migration: `orders` table (drug, lab, imaging orders)
+- [x] Migration: `billing` table (invoices, line items, payments)
+- [x] Migration: `inventory` table (stock items, batches)
+- [x] Migration: `notifications` table
+- [x] Migration: `audit_logs` table (migrated; read/write wiring deferred to Phase 4's `pkg/audit` item)
+- [x] Verify all existing migrations run cleanly on a fresh database (`tabibu db migrate up`)
 
 ---
 
@@ -27,29 +27,44 @@ All modules must have real tables before handlers can do real work.
 
 You cannot operate a healthcare system you cannot see inside.
 
-- [ ] Structured logging middleware — every request logs method, path, status, latency, and
-      `user_id` from claims (never log PHI)
-- [ ] Request ID middleware — inject `X-Request-ID` header and attach to every log line
-- [ ] Metrics endpoint (`/metrics`) — Prometheus-compatible, expose request counts and latencies
-      per route, DB query durations
-- [ ] Health check endpoint (`/health`) — already used by Docker Compose; verify it checks
-      DB connectivity, not just process liveness
-- [ ] Structured error responses — standardise all handlers to return
-      `{ "error": "...", "code": "..." }` so clients can handle errors programmatically
+- [x] Structured logging middleware — every request logs method, path, status, latency, and
+      `user_id` from claims (never log PHI). Writes JSON lines to `logs/tabibu-access.log`
+      (`pkg/logging`, `middlewares/logging_middleware.go`), separate from Pine's own
+      unstructured `tabibu-server.log`.
+- [x] Request ID middleware — `middlewares/request_id_middleware.go`; injects/echoes
+      `X-Request-ID` and attaches it to every access-log line.
+- [x] Metrics endpoint (`/metrics`) — Prometheus-compatible (`pkg/metrics`), request
+      counts/latencies per normalized route + DB query durations via GORM callbacks.
+- [x] Health check endpoint (`/health`) — already checked DB connectivity via `PingContext`;
+      confirmed still correct, no change needed.
+- [x] Structured error responses — `pkg/apierr` (`{ "error": "...", "code": "..." }`) built
+      and rolled out to every handler and middleware in the codebase (patients, admin,
+      persons, notifications, extension, and all five `middlewares/` files). No call site
+      uses the old ad hoc `map[string]string{"error": ...}` literal anymore — documented as
+      the mandatory pattern in `design.md` §8 and `AGENTS.md` so new code follows it by
+      default. **Further refined to a self-registering per-message `Code` catalog**
+      (`pkg/apierr/codes.go`, ~45 codes, one per distinct meaning) with `h.Error(c, code)` /
+      `apierr.Error(c, code)` call-site ergonomics — call sites no longer choose their own
+      status/message, only a code; internal errors pass `err` as an optional trailing arg for
+      server-side logging. See `design.md` §8.
 
 ---
 
 ## Phase 3 — Auth Hardening
 
-- [ ] Rate limiting on `POST /account/login` — protect against brute force (suggest: 10
-      attempts per IP per minute, exponential backoff)
-- [ ] Account lockout after N consecutive failed logins — write failed attempts to DB,
-      lock account temporarily
-- [ ] Password policy enforcement — minimum length, complexity check on `ResetPassword`
-      and `ChangeOwnPassword` before hashing
-- [ ] Token expiry and refresh — verify `tokenTTL` is enforced and document the refresh flow
-- [ ] API key rotation — `tabibu api-key revoke` exists; document the rotation procedure
-      in `fresh-install.md`
+- [x] Rate limiting on `POST /account/login` — dedicated `pine/limiter` instance scoped to
+      the login route only (10 requests/IP/minute — hardcoded policy, not configurable).
+- [x] Account lockout after N consecutive failed logins — `users.failed_login_attempts` /
+      `locked_until` (migration `000006`); 5 failures locks for 15 minutes, resets on success.
+      Verified end-to-end against a live DB.
+- [x] Password policy enforcement — `pkg/auth.ValidatePasswordPolicy` (min 8 chars, letter +
+      digit) enforced on `ResetPassword` before hashing. `ChangeOwnPassword` intentionally
+      not built (scope decision — self-service password change stays a future item).
+- [x] Token expiry and refresh — TTL enforcement verified (`jwt/v5` automatic `exp` check);
+      documented in `design.md` §17 that no refresh flow exists by design — clients
+      re-authenticate via `/account/login` after expiry.
+- [x] API key rotation — documented in `fresh-install.md` (new subsection after §7):
+      create-then-revoke sequencing, no built-in overlap window.
 
 ---
 
@@ -105,14 +120,14 @@ To be addressed before any real patient data is handled.
 
 ## Tracking
 
-| Phase | Status |
-|-------|--------|
-| 1 — Schema & Persistence | 🔲 Not started |
-| 2 — Observability | 🔲 Not started |
-| 3 — Auth Hardening | 🔲 Not started |
-| 4 — API Consistency | 🔲 Not started |
+| Phase                      | Status         |
+| -------------------------- | -------------- |
+| 1 — Schema & Persistence   | ✅ Done        |
+| 2 — Observability          | ✅ Done        |
+| 3 — Auth Hardening         | ✅ Done        |
+| 4 — API Consistency        | 🔲 Not started |
 | 5 — Testing Infrastructure | 🔲 Not started |
-| 6 — Production Readiness | 🔲 Not started |
+| 6 — Production Readiness   | 🔲 Not started |
 
 Update the status column as phases complete:
 `🔲 Not started` → `🔄 In progress` → `✅ Done`

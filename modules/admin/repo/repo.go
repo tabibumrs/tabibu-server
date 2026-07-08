@@ -18,10 +18,12 @@ type Repository interface {
 	CreateUser(ctx context.Context, claims auth.Claims, personID, username, password string, roleID int, departmentID int64) (models.User, error)
 	GetUser(ctx context.Context, id string) (models.User, error)
 	GetUserByEmail(ctx context.Context, email string) (models.User, error)
+	GetUserByUsername(ctx context.Context, username string) (models.User, error)
 	ListUsers(ctx context.Context, query string, roleID int) ([]UserWithPerson, error)
 	CreateUserWithPerson(ctx context.Context, claims auth.Claims, req CreateUserWithPersonRequest) (models.User, error)
 	ResetPassword(ctx context.Context, userID, currentPassword, newPassword string, bypass bool) error
 	SetUserActive(ctx context.Context, userID string, active bool) error
+	ResetLoginFailures(ctx context.Context, userID string) error
 
 	CreateRole(ctx context.Context, name, group, description string) (models.Role, error)
 	ListRoles(ctx context.Context) ([]models.Role, error)

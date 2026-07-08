@@ -6,6 +6,7 @@ import (
 
 	"github.com/BryanMwangi/pine"
 	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 )
 
 // GetCapabilities returns the RBAC-filtered capability set for the current user.
@@ -22,9 +23,7 @@ func (h *Handler) GetCapabilities(c *pine.Ctx) error {
 		var err error
 		privs, err = h.rbac.ListPrivileges(c.Context(), claims.RoleID)
 		if err != nil {
-			return c.Status(http.StatusInternalServerError).JSON(
-				map[string]string{"error": "failed to load privileges"},
-			)
+			return h.Error(c, apierr.CodeInternal, err)
 		}
 	}
 
@@ -46,14 +45,12 @@ func (h *Handler) InvokeAction(c *pine.Ctx) error {
 	if !claims.IsSuperAdmin {
 		privReqs, found := h.runtime.ActionPrivileges(c.Context(), actionID)
 		if !found {
-			return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "action not found"})
+			return h.Error(c, apierr.CodeActionNotFound)
 		}
 		if len(privReqs) > 0 {
 			userPrivs, err := h.rbac.ListPrivileges(c.Context(), claims.RoleID)
 			if err != nil {
-				return c.Status(http.StatusInternalServerError).JSON(
-					map[string]string{"error": "failed to load privileges"},
-				)
+				return h.Error(c, apierr.CodeInternal, err)
 			}
 			privSet := make(map[string]bool, len(userPrivs))
 			for _, p := range userPrivs {
@@ -61,7 +58,7 @@ func (h *Handler) InvokeAction(c *pine.Ctx) error {
 			}
 			for _, req := range privReqs {
 				if !privSet[req] {
-					return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+					return h.Error(c, apierr.CodeForbidden)
 				}
 			}
 		}
@@ -70,17 +67,14 @@ func (h *Handler) InvokeAction(c *pine.Ctx) error {
 	var input json.RawMessage
 	if c.Request.Body != nil {
 		if err := json.NewDecoder(c.Request.Body).Decode(&input); err != nil && err.Error() != "EOF" {
-			return c.Status(http.StatusBadRequest).JSON(
-				map[string]string{"error": "invalid JSON body"},
-			)
+			return h.Error(c, apierr.CodeInvalidJSONBody)
 		}
 	}
 
 	result, err := h.runtime.InvokeAction(c.Context(), actionID, input)
 	if err != nil {
-		return c.Status(http.StatusBadGateway).JSON(
-			map[string]string{"error": err.Error()},
-		)
+		// Forwards the raw upstream extension error verbatim — escape hatch.
+		return apierr.Respond(c, http.StatusBadGateway, string(apierr.CodeInternal), err.Error())
 	}
 
 	return c.JSON(result)

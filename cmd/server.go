@@ -14,6 +14,7 @@ import (
 	"github.com/BryanMwangi/pine/cors"
 	"github.com/BryanMwangi/pine/limiter"
 	"github.com/BryanMwangi/pine/logger"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/viper"
 
 	"github.com/Nexus-Labs-254/Tabibu-Server/config"
@@ -39,6 +40,8 @@ import (
 	brokerSQLite "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/watermillsqlite"
 	pkgcron "github.com/Nexus-Labs-254/Tabibu-Server/pkg/cron"
 	pkgextension "github.com/Nexus-Labs-254/Tabibu-Server/pkg/extension"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/logging"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/metrics"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/expo"
@@ -59,6 +62,13 @@ import (
 // that don't require a full restart (api_keys, super_admin_email, allowed_origin).
 func Run(ctx context.Context, cfg *config.Config) error {
 	logger.Init(cfg.Server.LogLocation+"tabibu-server.log", 1000)
+	// Structured request-access log — separate JSON file from Pine's own
+	// unstructured tabibu-server.log (different format, different purpose).
+	structuredLogger, accessLogCloser, err := logging.New(cfg.Server.LogLocation)
+	if err != nil {
+		return fmt.Errorf("server: init access log: %w", err)
+	}
+	defer accessLogCloser.Close()
 
 	// SIGHUP handler: replace the running process with a fresh copy of itself
 	// (same PID, re-reads config). Used by `tabibu server restart` locally and
@@ -89,6 +99,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("server: connect to database: %w", err)
 	}
+	metrics.RegisterGORMCallbacks(database.ORM)
 
 	// Offline queue — shared watermill-sqlite bus.
 	offlineQ, err := offline.New(database.SQLite, cfg.Offline.MaxRetries, cfg.Offline.RetryInterval)
@@ -144,7 +155,16 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 	adminModule := admin.New(deps)
 	deps.Auth.RBAC = rbac.New(adminModule)
+	adminModule.SetRBAC(deps.Auth.RBAC)
 	patientsModule := patients.New(deps)
+
+	extRuntime := pkgextension.New(pkgextension.Deps{
+		Repo:       extensionrepo.New(deps.DB),
+		Cfg:        cfg.Extension,
+		Patients:   patientsModule,
+		Broker:     messageBroker,
+		ServerPort: cfg.Server.Port,
+	})
 
 	app := pine.New(pine.Config{
 		WriteTimeout: 100 * time.Second,
@@ -157,6 +177,15 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		AllowCredentials: false,
 		MaxAge:           300,
 	}))
+
+	// Request ID + structured logging + metrics run before the rate limiter
+	// and file-size check so every request — including ones those reject —
+	// is logged and counted. Global middleware (app.Use) also covers 404/405
+	// (Pine wraps its fallback handlers with global middleware only), so this
+	// placement gives full access-log coverage with no extra wiring.
+	app.Use(middlewares.RequestID())
+	app.Use(middlewares.RequestLogger(structuredLogger))
+	app.Use(middlewares.Metrics())
 
 	app.Use(limiter.New(limiter.Config{
 		MaxRequests: 100,
@@ -174,6 +203,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		return c.JSON(map[string]string{"status": "ok"})
 	})
 
+	app.Get("/metrics", func(c *pine.Ctx) error {
+		promhttp.Handler().ServeHTTP(c.Response.Unwrap(), c.Request)
+		return nil
+	})
+
 	v1 := app.Group("/v1")
 	// /v1/api is gated by API-key auth only (no JWT required) — intended for
 	// the CLI and future SDKs. Modules opt in by implementing APIModule.
@@ -188,11 +222,12 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	v1api.Post("/server/stop", func(c *pine.Ctx) error {
 		go func() {
 			time.Sleep(100 * time.Millisecond) // let the response reach the client
-			timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			timeout, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 			defer cancel()
 			if err := gracefulShutdown(timeout, database, messageBroker); err != nil {
 				logger.Error("server stop: ", err.Error())
 			}
+			extRuntime.StopAll(timeout)
 			_ = app.ServeShutDown(timeout)
 		}()
 		return c.JSON(map[string]string{"status": "shutting down"})
@@ -206,14 +241,6 @@ func Run(ctx context.Context, cfg *config.Config) error {
 			_ = syscall.Kill(os.Getpid(), syscall.SIGHUP)
 		}()
 		return c.JSON(map[string]string{"status": "restarting"})
-	})
-
-	extRuntime := pkgextension.New(pkgextension.Deps{
-		Repo:       extensionrepo.New(deps.DB),
-		Cfg:        cfg.Extension,
-		Patients:   patientsModule,
-		Broker:     messageBroker,
-		ServerPort: cfg.Server.Port,
 	})
 
 	mods := []module.Module{

@@ -9,6 +9,7 @@ import (
 	"github.com/BryanMwangi/pine/logger"
 	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/privileges"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 )
 
@@ -18,8 +19,7 @@ func (h *Handler) ListExtensions(c *pine.Ctx) error {
 
 	exts, err := h.repo.ListExtensions(c.Context(), category, enabledOnly)
 	if err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.JSON(exts)
 }
@@ -27,11 +27,11 @@ func (h *Handler) ListExtensions(c *pine.Ctx) error {
 func (h *Handler) GetExtension(c *pine.Ctx) error {
 	name := c.Params("name")
 	if name == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "name is required"})
+		return h.Error(c, apierr.CodeNameRequired)
 	}
 	ext, err := h.repo.GetExtension(c.Context(), name)
 	if err != nil {
-		return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "extension not found"})
+		return h.Error(c, apierr.CodeExtensionNotFound)
 	}
 	return c.JSON(ext)
 }
@@ -44,11 +44,12 @@ type installExtensionRequest struct {
 func (h *Handler) InstallExtension(c *pine.Ctx) error {
 	req := new(installExtensionRequest)
 	if err := c.BindJSON(req); err != nil || req.Source == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "source is required"})
+		return h.Error(c, apierr.CodeSourceRequired)
 	}
 	if err := h.runtime.Install(c.Context(), req.Source); err != nil {
 		logger.Error("extension: install: " + err.Error())
-		return c.Status(http.StatusUnprocessableEntity).JSON(map[string]string{"error": err.Error()})
+		// Forwards the raw install-failure text verbatim — escape hatch.
+		return apierr.Respond(c, http.StatusUnprocessableEntity, string(apierr.CodeInvalidRequest), err.Error())
 	}
 	// For bare registry names the DB row is available immediately after Install.
 	if isRegistryName(req.Source) {
@@ -74,16 +75,15 @@ func isRegistryName(source string) bool {
 func (h *Handler) UpdateConfig(c *pine.Ctx) error {
 	name := c.Params("name")
 	if name == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "name is required"})
+		return h.Error(c, apierr.CodeNameRequired)
 	}
 	var raw json.RawMessage
 	if err := c.BindJSON(&raw); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid request body"})
+		return h.Error(c, apierr.CodeInvalidRequestBody)
 	}
 
 	if err := h.repo.UpdateExtensionConfig(c.Context(), name, raw); err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 
 	// Push the updated config to the running extension via stdin.
@@ -100,17 +100,16 @@ type setEnabledRequest struct {
 func (h *Handler) SetEnabled(c *pine.Ctx) error {
 	name := c.Params("name")
 	if name == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "name is required"})
+		return h.Error(c, apierr.CodeNameRequired)
 	}
 
 	req := new(setEnabledRequest)
 	if err := c.BindJSON(req); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid request body"})
+		return h.Error(c, apierr.CodeInvalidRequestBody)
 	}
 
 	if err := h.repo.SetExtensionEnabled(c.Context(), name, req.Enabled); err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 
 	if req.Enabled {
@@ -124,23 +123,22 @@ func (h *Handler) SetEnabled(c *pine.Ctx) error {
 func (h *Handler) ReloadExtension(c *pine.Ctx) error {
 	name := c.Params("name")
 	if name == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "name is required"})
+		return h.Error(c, apierr.CodeNameRequired)
 	}
 
 	claims, _ := middlewares.CurrentUser(c)
 	ok, err := h.rbac.HasPrivilege(c.Context(), claims.RoleID, privileges.ManageExtensions)
 	if err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	if !ok && !claims.IsSuperAdmin {
-		return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+		return h.Error(c, apierr.CodeForbidden)
 	}
 
 	_ = h.runtime.Stop(c.Context(), name)
 	if err := h.runtime.Start(c.Context(), name); err != nil {
 		logger.Error("extension: reload: start: " + err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.JSON(map[string]string{"status": "reload_requested"})
 }
@@ -148,27 +146,27 @@ func (h *Handler) ReloadExtension(c *pine.Ctx) error {
 func (h *Handler) UpdateExtension(c *pine.Ctx) error {
 	name := c.Params("name")
 	if name == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "name is required"})
+		return h.Error(c, apierr.CodeNameRequired)
 	}
 
 	claims, _ := middlewares.CurrentUser(c)
 	ok, err := h.rbac.HasPrivilege(c.Context(), claims.RoleID, privileges.ManageExtensions)
 	if err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	if !ok && !claims.IsSuperAdmin {
-		return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+		return h.Error(c, apierr.CodeForbidden)
 	}
 
 	_ = h.runtime.Stop(c.Context(), name)
 	if err := h.runtime.Install(c.Context(), name); err != nil {
 		logger.Error("extension: update: install: " + err.Error())
-		return c.Status(http.StatusBadGateway).JSON(map[string]string{"error": "update failed: " + err.Error()})
+		// Prefix + dynamic upstream error — escape hatch.
+		return apierr.Respond(c, http.StatusBadGateway, string(apierr.CodeInternal), "update failed: "+err.Error())
 	}
 	if err := h.runtime.Start(c.Context(), name); err != nil {
 		logger.Error("extension: update: start: " + err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.JSON(map[string]string{"status": "update_requested"})
 }
@@ -176,24 +174,22 @@ func (h *Handler) UpdateExtension(c *pine.Ctx) error {
 func (h *Handler) RemoveExtension(c *pine.Ctx) error {
 	name := c.Params("name")
 	if name == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "name is required"})
+		return h.Error(c, apierr.CodeNameRequired)
 	}
 
 	claims, _ := middlewares.CurrentUser(c)
 	ok, err := h.rbac.HasPrivilege(c.Context(), claims.RoleID, privileges.ManageExtensions)
 	if err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	if !ok && !claims.IsSuperAdmin {
-		return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+		return h.Error(c, apierr.CodeForbidden)
 	}
 
 	_ = h.runtime.Stop(c.Context(), name)
 
 	if err := h.repo.DeleteExtension(c.Context(), name); err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.JSON(map[string]string{"status": "ok"})
 }
@@ -204,12 +200,12 @@ func (h *Handler) RemoveExtension(c *pine.Ctx) error {
 func (h *Handler) ExtToken(c *pine.Ctx) error {
 	name := c.Params("name")
 	if name == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "name is required"})
+		return h.Error(c, apierr.CodeNameRequired)
 	}
 
 	ext, err := h.repo.GetExtension(c.Context(), name)
 	if err != nil {
-		return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "extension not found"})
+		return h.Error(c, apierr.CodeExtensionNotFound)
 	}
 
 	// POST is the extension's API-key startup exchange. Verify the key belongs to
@@ -217,7 +213,7 @@ func (h *Handler) ExtToken(c *pine.Ctx) error {
 	if c.Request.Method == http.MethodPost {
 		if claims, ok := middlewares.CurrentUser(c); ok && claims.IsExtension() {
 			if claims.Subject != name {
-				return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+				return h.Error(c, apierr.CodeForbidden)
 			}
 		}
 	}
@@ -230,11 +226,10 @@ func (h *Handler) ExtToken(c *pine.Ctx) error {
 			for _, priv := range ext.RequiredPrivileges {
 				hasPriv, err := h.rbac.HasPrivilege(c.Context(), claims.RoleID, priv)
 				if err != nil {
-					logger.Error(err.Error())
-					return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": "could not check privileges"})
+					return h.Error(c, apierr.CodePrivilegeCheckFailed, err)
 				}
 				if !hasPriv {
-					return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+					return h.Error(c, apierr.CodeForbidden)
 				}
 			}
 		}
@@ -254,8 +249,7 @@ func (h *Handler) ExtToken(c *pine.Ctx) error {
 	const ttl = time.Hour
 	signed, err := auth.GenerateExtensionToken(ext.Name, privs, secret, ttl)
 	if err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": "could not issue token"})
+		return h.Error(c, apierr.CodeTokenIssueFailed, err)
 	}
 	return c.JSON(map[string]any{
 		"token":      signed,

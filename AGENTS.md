@@ -16,6 +16,11 @@ Key rules enforced there:
   multi-table writes, and `voided bool` for soft deletes — never `DeletedAt` (§7).
 - Topic strings and event payload types are **owned by the publishing module**. Subscribers import them —
   never hardcode topic strings at call sites (§5).
+- Every error response — handlers and middleware — goes through `h.Error(c, apierr.CodeX)` /
+  `apierr.Error(c, apierr.CodeX)` (pass `err` as a trailing arg for internal errors), never a
+  handwritten `map[string]string{"error": ...}` literal or an inline status/message. One `Code`
+  per distinct meaning, declared once in `pkg/apierr/codes.go` — never reuse a code for an
+  unrelated message (§8).
 - Consumer handlers are named `on<Event>`; publish methods are named `Publish<Event>` (§5).
 - Every concrete interface implementation needs a compile-time guard:
   `var _ Interface = (*Concrete)(nil)` (§9).

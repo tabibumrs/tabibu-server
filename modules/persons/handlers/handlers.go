@@ -5,14 +5,15 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/BryanMwangi/pine/logger"
 	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/models"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/repo"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
 )
 
 type Handler struct {
+	apierr.Responder
 	repo repo.Repository
 }
 
@@ -35,7 +36,7 @@ type createPersonRequest struct {
 func (h *Handler) Create(c *pine.Ctx) error {
 	req := new(createPersonRequest)
 	if err := c.BindJSON(req); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid request body"})
+		return h.Error(c, apierr.CodeInvalidRequestBody)
 	}
 
 	p := models.Person{
@@ -57,7 +58,7 @@ func (h *Handler) Create(c *pine.Ctx) error {
 	if req.Birthdate != "" {
 		t, err := time.Parse("2006-01-02", req.Birthdate)
 		if err != nil {
-			return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid birthdate format, expected YYYY-MM-DD"})
+			return h.Error(c, apierr.CodeInvalidBirthdateFormat)
 		}
 		p.Birthdate = &t
 	}
@@ -65,8 +66,7 @@ func (h *Handler) Create(c *pine.Ctx) error {
 	claims, _ := middlewares.CurrentUser(c)
 	created, err := h.repo.CreatePerson(c.Context(), claims, p)
 	if err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.Status(http.StatusCreated).JSON(created)
 }
@@ -74,11 +74,11 @@ func (h *Handler) Create(c *pine.Ctx) error {
 func (h *Handler) Get(c *pine.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "id is required"})
+		return h.Error(c, apierr.CodeIDRequired)
 	}
 	person, err := h.repo.GetPerson(c.Context(), id)
 	if err != nil {
-		return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "person not found"})
+		return h.Error(c, apierr.CodePersonNotFound)
 	}
 	return c.JSON(person)
 }
@@ -87,8 +87,7 @@ func (h *Handler) List(c *pine.Ctx) error {
 	query := c.Query("query")
 	persons, err := h.repo.ListPersons(c.Context(), query)
 	if err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.JSON(persons)
 }

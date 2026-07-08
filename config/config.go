@@ -212,7 +212,7 @@ func Load(cfgFile string, dev bool) *Config {
 	v.SetDefault("storage.bucket", "")
 	v.SetDefault("storage.use_ssl", false)
 	v.SetDefault("storage.region", "")
-	v.SetDefault("storage.max_upload_bytes", 1024*1024*10)
+	v.SetDefault("storage.max_upload_bytes", 1024*1024*10) // 10 MB
 	v.SetDefault("broker.provider", "sqlite")
 	v.SetDefault("broker.url", "")
 	v.SetDefault("broker.max_retries", 5)
@@ -225,7 +225,7 @@ func Load(cfgFile string, dev bool) *Config {
 	v.SetDefault("notifications.escalation_threshold_hours", 12)
 	v.SetDefault("notifications.escalation_interval_hours", 1)
 	v.SetDefault("extensions.data_dir", "./data/extensions")
-	v.SetDefault("extensions.registry_url", "https://extensions.tabibu.dev") // TODO: update to production registry URL
+	v.SetDefault("extensions.registry_url", "")
 	v.SetDefault("extensions.auto_update", false)
 
 	// ── Unmarshal ─────────────────────────────────────────────────────────────

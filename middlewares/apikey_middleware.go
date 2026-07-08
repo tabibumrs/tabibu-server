@@ -1,12 +1,12 @@
 package middlewares
 
 import (
-	"net/http"
 	"strings"
 
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/logger"
 	"github.com/Nexus-Labs-254/Tabibu-Server/config"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 )
 
@@ -28,12 +28,12 @@ func AuthenticateAPIKey(keys *[]config.APIKeyEntry, extKeyValidator ...func(stri
 			raw := c.Header("Authorization")
 			if raw == "" {
 				logger.Error("api-key auth: missing Authorization header")
-				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "missing API key"})
+				return apierr.Error(c, apierr.CodeMissingAPIKey)
 			}
 			key := strings.TrimPrefix(raw, "Bearer ")
 			if key == "" || key == raw {
 				logger.Error("api-key auth: malformed Authorization header")
-				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "malformed Authorization header"})
+				return apierr.Error(c, apierr.CodeMalformedAuthHeader)
 			}
 
 			valid := isValidAPIKey(key, keys)
@@ -47,7 +47,7 @@ func AuthenticateAPIKey(keys *[]config.APIKeyEntry, extKeyValidator ...func(stri
 			}
 			if !valid {
 				logger.Error("api-key auth: invalid API key")
-				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid API key"})
+				return apierr.Error(c, apierr.CodeInvalidAPIKey)
 			}
 
 			// Set super_admin claims so existing RequirePrivilege and

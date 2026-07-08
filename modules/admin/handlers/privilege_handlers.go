@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/BryanMwangi/pine/logger"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 	pkgprivileges "github.com/Nexus-Labs-254/Tabibu-Server/pkg/privileges"
 )
 
@@ -19,11 +19,11 @@ type grantPrivilegeRequest struct {
 func (h *Handler) GrantPrivilege(c *pine.Ctx) error {
 	roleID, err := c.ParamsInt("id")
 	if err != nil {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid role id"})
+		return h.Error(c, apierr.CodeInvalidRoleID)
 	}
 	req := new(grantPrivilegeRequest)
 	if err := c.BindJSON(req); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid request body"})
+		return h.Error(c, apierr.CodeInvalidRequestBody)
 	}
 
 	var toGrant []string
@@ -31,7 +31,8 @@ func (h *Handler) GrantPrivilege(c *pine.Ctx) error {
 	case req.Policy != "":
 		p, ok := pkgprivileges.GetPolicy(req.Policy)
 		if !ok {
-			return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "unknown policy: " + req.Policy})
+			// Message echoes the caller's invalid input — escape hatch.
+			return apierr.Respond(c, http.StatusBadRequest, string(apierr.CodeInvalidRequest), "unknown policy: "+req.Policy)
 		}
 		toGrant = p.Privileges
 	case len(req.Privileges) > 0:
@@ -39,12 +40,11 @@ func (h *Handler) GrantPrivilege(c *pine.Ctx) error {
 	case req.Privilege != "":
 		toGrant = []string{req.Privilege}
 	default:
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "one of 'privilege', 'privileges', or 'policy' is required"})
+		return h.Error(c, apierr.CodePrivilegeOrPolicyRequired)
 	}
 
 	if err := h.repo.GrantPrivileges(c.Context(), roleID, toGrant); err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.SendStatus(http.StatusNoContent)
 }
@@ -58,15 +58,14 @@ type revokePrivilegesRequest struct {
 func (h *Handler) RevokePrivilege(c *pine.Ctx) error {
 	roleID, err := c.ParamsInt("id")
 	if err != nil {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid role id"})
+		return h.Error(c, apierr.CodeInvalidRoleID)
 	}
 	privilege := c.Params("privilege")
 	if privilege == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "privilege is required"})
+		return h.Error(c, apierr.CodePrivilegeRequired)
 	}
 	if err := h.repo.RevokePrivileges(c.Context(), roleID, []string{privilege}); err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.SendStatus(http.StatusNoContent)
 }
@@ -75,11 +74,11 @@ func (h *Handler) RevokePrivilege(c *pine.Ctx) error {
 func (h *Handler) RevokePrivileges(c *pine.Ctx) error {
 	roleID, err := c.ParamsInt("id")
 	if err != nil {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid role id"})
+		return h.Error(c, apierr.CodeInvalidRoleID)
 	}
 	req := new(revokePrivilegesRequest)
 	if err := c.BindJSON(req); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid request body"})
+		return h.Error(c, apierr.CodeInvalidRequestBody)
 	}
 
 	var toRevoke []string
@@ -87,18 +86,18 @@ func (h *Handler) RevokePrivileges(c *pine.Ctx) error {
 	case req.Policy != "":
 		p, ok := pkgprivileges.GetPolicy(req.Policy)
 		if !ok {
-			return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "unknown policy: " + req.Policy})
+			// Message echoes the caller's invalid input — escape hatch.
+			return apierr.Respond(c, http.StatusBadRequest, string(apierr.CodeInvalidRequest), "unknown policy: "+req.Policy)
 		}
 		toRevoke = p.Privileges
 	case len(req.Privileges) > 0:
 		toRevoke = req.Privileges
 	default:
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "'privileges' array or 'policy' name is required"})
+		return h.Error(c, apierr.CodePrivilegesOrPolicyRequired)
 	}
 
 	if err := h.repo.RevokePrivileges(c.Context(), roleID, toRevoke); err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.SendStatus(http.StatusNoContent)
 }
@@ -106,12 +105,11 @@ func (h *Handler) RevokePrivileges(c *pine.Ctx) error {
 func (h *Handler) ListRolePrivileges(c *pine.Ctx) error {
 	roleID, err := c.ParamsInt("id")
 	if err != nil {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid role id"})
+		return h.Error(c, apierr.CodeInvalidRoleID)
 	}
 	privs, err := h.repo.GetRolePrivileges(c.Context(), roleID)
 	if err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.JSON(privs)
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/logger"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 	"github.com/gorilla/websocket"
 )
@@ -25,17 +26,17 @@ func (h *Handler) ProxyUI(c *pine.Ctx) error {
 		tok = strings.TrimPrefix(c.Header("Authorization"), "Bearer ")
 	}
 	if tok == "" {
-		return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "token required"})
+		return h.Error(c, apierr.CodeTokenRequired)
 	}
 	claims, err := auth.ParseExtensionToken(tok, h.extViewSecret)
 	if err != nil || claims.Subject != name {
-		return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid token"})
+		return h.Error(c, apierr.CodeInvalidToken)
 	}
 
 	// Fetch the extension so we have its dev-mode port.
 	ext, err := h.repo.GetExtension(c.Context(), name)
 	if err != nil {
-		return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "extension not found"})
+		return h.Error(c, apierr.CodeExtensionNotFound)
 	}
 
 	allocatedPort, _ := h.runtime.PortFor(name)
@@ -61,7 +62,7 @@ func (h *Handler) LogsWS(c *pine.Ctx) error {
 
 	allocatedPort, ok := h.runtime.PortFor(name)
 	if !ok {
-		return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "extension not running"})
+		return h.Error(c, apierr.CodeExtensionNotRunning)
 	}
 	backendHost := h.resolveExtensionHost(name, allocatedPort)
 	wsURL := "ws" + strings.TrimPrefix(backendHost, "http") + "/ws/logs"

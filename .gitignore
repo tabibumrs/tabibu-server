@@ -32,6 +32,7 @@ go.work.sum
 # .vscode/
 tabibu.toml
 tabibu-server.log
+tabibu-access.log
 tabibu.db
 
 # Extension binaries and logs — installed at runtime, not version-controlled

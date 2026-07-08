@@ -239,6 +239,8 @@ CREATE TABLE "public"."users" (
     "retire_reason" text,
     "department_id" bigint NOT NULL,
     "specialty" int,
+    "failed_login_attempts" int NOT NULL DEFAULT 0,
+    "locked_until" timestamptz,
     PRIMARY KEY ("id")
 );
 

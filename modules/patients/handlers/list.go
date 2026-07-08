@@ -1,18 +1,15 @@
 package handlers
 
 import (
-	"net/http"
-
 	"github.com/BryanMwangi/pine"
-	"github.com/BryanMwangi/pine/logger"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 )
 
 func (h *Handler) List(c *pine.Ctx) error {
 	query := c.Query("query")
 	patients, err := h.repo.ListPatients(c.Context(), query)
 	if err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.JSON(patients)
 }

@@ -1,11 +1,11 @@
 package middlewares
 
 import (
-	"net/http"
 	"strings"
 
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/logger"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 )
 
@@ -27,12 +27,12 @@ func Authenticate(secret string) pine.Middleware {
 			}
 			if tokenStr == "" {
 				logger.Error("auth: missing Authorization header")
-				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "missing token"})
+				return apierr.Error(c, apierr.CodeMissingToken)
 			}
 			claims, err := auth.ParseToken(tokenStr, secret)
 			if err != nil {
 				logger.Error("auth: invalid token")
-				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid token"})
+				return apierr.Error(c, apierr.CodeInvalidToken)
 			}
 			c.Locals(claimsKey, claims)
 			return next(c)

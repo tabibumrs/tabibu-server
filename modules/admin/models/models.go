@@ -24,20 +24,22 @@ type Installation struct {
 func (Installation) TableName() string { return "installations" }
 
 type User struct {
-	ID           string     `json:"id" gorm:"primaryKey;column:id;type:uuid"`
-	PersonID     string     `json:"person_id" gorm:"column:person_id;type:uuid"`
-	Username     string     `json:"username" gorm:"column:username"`
-	PasswordHash string     `json:"password_hash" gorm:"column:password_hash"`
-	RoleID       int        `json:"role_id" gorm:"column:role_id"`
-	IsActive     bool       `json:"is_active" gorm:"column:is_active"`
-	DepartmentID int64      `json:"department_id" gorm:"column:department_id"`
-	Specialty    *int       `json:"specialty,omitempty" gorm:"column:specialty"`
-	CreatedAt    time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	CreatedBy    *string    `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
-	Retired      bool       `json:"retired" gorm:"column:retired"`
-	RetiredBy    *string    `json:"retired_by,omitempty" gorm:"column:retired_by;type:uuid"`
-	DateRetired  *time.Time `json:"date_retired,omitempty" gorm:"column:date_retired"`
-	RetireReason *string    `json:"retire_reason,omitempty" gorm:"column:retire_reason"`
+	ID                  string     `json:"id" gorm:"primaryKey;column:id;type:uuid"`
+	PersonID            string     `json:"person_id" gorm:"column:person_id;type:uuid"`
+	Username            string     `json:"username" gorm:"column:username"`
+	PasswordHash        string     `json:"password_hash" gorm:"column:password_hash"`
+	RoleID              int        `json:"role_id" gorm:"column:role_id"`
+	IsActive            bool       `json:"is_active" gorm:"column:is_active"`
+	DepartmentID        int64      `json:"department_id" gorm:"column:department_id"`
+	Specialty           *int       `json:"specialty,omitempty" gorm:"column:specialty"`
+	CreatedAt           time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	CreatedBy           *string    `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
+	Retired             bool       `json:"retired" gorm:"column:retired"`
+	RetiredBy           *string    `json:"retired_by,omitempty" gorm:"column:retired_by;type:uuid"`
+	DateRetired         *time.Time `json:"date_retired,omitempty" gorm:"column:date_retired"`
+	RetireReason        *string    `json:"retire_reason,omitempty" gorm:"column:retire_reason"`
+	FailedLoginAttempts int        `json:"failed_login_attempts" gorm:"column:failed_login_attempts"`
+	LockedUntil         *time.Time `json:"locked_until,omitempty" gorm:"column:locked_until"`
 }
 
 func (User) TableName() string { return "users" }

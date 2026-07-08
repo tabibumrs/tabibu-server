@@ -1,11 +1,15 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/BryanMwangi/pine/logger"
+	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/privileges"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/repo"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 )
 
@@ -19,15 +23,18 @@ type loginRequest struct {
 func (h *Handler) Login(c *pine.Ctx) error {
 	req := new(loginRequest)
 	if err := c.BindJSON(req); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid request body"})
+		return h.Error(c, apierr.CodeInvalidRequestBody)
 	}
 	if req.Username == "" || req.Password == "" {
-		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "username and password are required"})
+		return h.Error(c, apierr.CodeUsernameAndPasswordRequired)
 	}
 
 	user, person, err := h.repo.Authenticate(c.Context(), req.Username, req.Password)
 	if err != nil {
-		return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid credentials"})
+		if errors.Is(err, repo.ErrAccountLocked) {
+			return h.Error(c, apierr.CodeAccountLocked)
+		}
+		return h.Error(c, apierr.CodeInvalidCredentials)
 	}
 
 	isSuperAdmin := h.superAdminEmail != "" && strings.EqualFold(*person.Email, h.superAdminEmail)
@@ -41,8 +48,7 @@ func (h *Handler) Login(c *pine.Ctx) error {
 	}
 	token, err := auth.GenerateToken(claims, h.jwtSecret, h.tokenTTL)
 	if err != nil {
-		logger.Error(err.Error())
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+		return h.Error(c, apierr.CodeInternal, err)
 	}
 
 	// Privileges are returned alongside the token so a client can build its own
@@ -52,8 +58,7 @@ func (h *Handler) Login(c *pine.Ctx) error {
 	if !isSuperAdmin {
 		fetched, err := h.repo.GetRolePrivileges(c.Context(), user.RoleID)
 		if err != nil {
-			logger.Error(err.Error())
-			return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+			return h.Error(c, apierr.CodeInternal, err)
 		}
 		if fetched != nil {
 			privileges = fetched
@@ -72,6 +77,52 @@ func (h *Handler) Login(c *pine.Ctx) error {
 		"is_super_admin": isSuperAdmin,
 		"privileges":     privileges,
 	})
+}
+
+type resetPasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password" pine:"required"`
+}
+
+func (h *Handler) ResetPassword(c *pine.Ctx) error {
+	id := c.Params("id")
+	if id == "" {
+		return h.Error(c, apierr.CodeIDRequired)
+	}
+	claims, _ := middlewares.CurrentUser(c)
+
+	isAdmin, err := h.rbac.HasPrivilege(c.Context(), claims.RoleID, privileges.ManageUsers)
+	if err != nil {
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+
+	bypass := claims.IsSuperAdmin || isAdmin
+
+	// Non-admin users may only reset their own password.
+	if !bypass && claims.UserID != id {
+		return h.Error(c, apierr.CodeCannotResetOthersPassword)
+	}
+
+	req := new(resetPasswordRequest)
+	if err := c.BindJSON(req); err != nil || req.NewPassword == "" {
+		return h.Error(c, apierr.CodeNewPasswordRequired)
+	}
+	if !bypass && req.CurrentPassword == "" {
+		return h.Error(c, apierr.CodeCurrentPasswordRequired)
+	}
+	if err := auth.ValidatePasswordPolicy(req.NewPassword); err != nil {
+		// Message is genuinely dynamic (one of two fixed strings from
+		// pkg/auth, but not worth a dedicated Code split) — escape hatch.
+		return apierr.Respond(c, http.StatusBadRequest, string(apierr.CodeInvalidRequest), err.Error())
+	}
+
+	if err := h.repo.ResetPassword(c.Context(), id, req.CurrentPassword, req.NewPassword, bypass); err != nil {
+		if strings.Contains(err.Error(), "current password is incorrect") {
+			return h.Error(c, apierr.CodeCurrentPasswordIncorrect)
+		}
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+	return c.JSON(map[string]string{"status": "ok"})
 }
 
 // Logout clears the auth cookie. Idempotent and ungated — clearing a cookie

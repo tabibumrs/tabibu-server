@@ -1,11 +1,10 @@
 package middlewares
 
 import (
-	"net/http"
-
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/logger"
 	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 )
 
 // RequirePrivilege gates a route group behind a single privilege string.
@@ -24,7 +23,7 @@ func RequirePrivilege(checker module.RBACChecker, privilege string) pine.Middlew
 			claims, ok := CurrentUser(c)
 			if !ok {
 				logger.Error("rbac: unauthenticated")
-				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "unauthenticated"})
+				return apierr.Error(c, apierr.CodeUnauthenticated)
 			}
 			if claims.IsSuperAdmin {
 				return next(c)
@@ -38,18 +37,17 @@ func RequirePrivilege(checker module.RBACChecker, privilege string) pine.Middlew
 					}
 				}
 				logger.Error("rbac: extension forbidden: " + privilege)
-				return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+				return apierr.Error(c, apierr.CodeForbidden)
 			}
 
 			// Regular user — consult the live RBAC store.
 			allowed, err := checker.HasPrivilege(c.Context(), claims.RoleID, privilege)
 			if err != nil {
-				logger.Error(err.Error())
-				return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
+				return apierr.Error(c, apierr.CodeInternal, err)
 			}
 			if !allowed {
 				logger.Error("rbac: forbidden")
-				return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+				return apierr.Error(c, apierr.CodeForbidden)
 			}
 			return next(c)
 		}

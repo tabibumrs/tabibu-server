@@ -60,6 +60,17 @@ func (r *Repo) GetUserByEmail(ctx context.Context, email string) (models.User, e
 	return u, nil
 }
 
+func (r *Repo) GetUserByUsername(ctx context.Context, username string) (models.User, error) {
+	var u models.User
+	err := r.db.WithContext(ctx).
+		Where("username = ? AND retired = false", username).
+		First(&u).Error
+	if err != nil {
+		return models.User{}, fmt.Errorf("admin: get user by username: %w", err)
+	}
+	return u, nil
+}
+
 func (r *Repo) ListUsers(ctx context.Context, query string, roleID int) ([]UserWithPerson, error) {
 	q := r.db.WithContext(ctx).
 		Table("users").

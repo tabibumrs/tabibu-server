@@ -206,6 +206,28 @@ tabibu api-key list
 tabibu api-key revoke sk_a1b2c3  # prefix is enough
 ```
 
+### Rotating an API key
+
+Rotation is manual create-then-revoke — there is no built-in overlap window,
+so the order matters:
+
+```bash
+# 1. Create the new key first
+tabibu api-key create --label "admin-setup-2"
+# Key: sk_e5f6g7h8...
+
+# 2. Update every caller (CLI configs, scripts, integrations) to the new key
+#    and confirm they work with it before touching the old one
+
+# 3. Only once every caller is confirmed working, revoke the old key
+tabibu api-key revoke sk_a1b2c3
+```
+
+> Revoke takes effect on the very next request — `viper.WatchConfig()` picks
+> up the `tabibu.toml` change with no server restart needed. Revoking the old
+> key *before* every caller has switched to the new one causes an outage for
+> whichever caller hasn't switched yet, so always create-and-verify first.
+
 ---
 
 ## 8 — Start the server

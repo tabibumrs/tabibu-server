@@ -1,10 +1,10 @@
 package middlewares
 
 import (
-	"net/http"
 	"strings"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -23,11 +23,11 @@ func AuthenticateExtAPIKey(owner func(string) (string, bool)) pine.Middleware {
 			raw := c.Header("Authorization")
 			key := strings.TrimPrefix(raw, "Bearer ")
 			if key == "" || key == raw {
-				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "missing or malformed API key"})
+				return apierr.Error(c, apierr.CodeMissingOrMalformedAPIKey)
 			}
 			extName, ok := owner(key)
 			if !ok {
-				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid API key"})
+				return apierr.Error(c, apierr.CodeInvalidAPIKey)
 			}
 			c.Locals(claimsKey, auth.Claims{
 				UserID: auth.SystemUserID,

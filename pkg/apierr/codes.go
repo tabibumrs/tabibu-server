@@ -1,0 +1,133 @@
+package apierr
+
+import (
+	"net/http"
+
+	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/logger"
+)
+
+// Code identifies a specific, documentable error condition. Each Code maps
+// to exactly one (status, message) pair — never reuse an existing Code for
+// an unrelated meaning; mint a new one instead. This is what makes a public
+// error-code lookup table possible: given a code, the meaning is fixed.
+type Code string
+
+type entry struct {
+	Status  int
+	Message string
+}
+
+var registry = map[Code]entry{}
+
+// newCode registers a Code's (status, message) pair at package-init time.
+// Panics on a duplicate registered string — an accidental collision between
+// two codes is a programmer error that should fail loudly at startup, not
+// silently misroute a client at runtime.
+func newCode(name string, status int, message string) Code {
+	c := Code(name)
+	if _, exists := registry[c]; exists {
+		panic("apierr: duplicate code " + name)
+	}
+	registry[c] = entry{Status: status, Message: message}
+	return c
+}
+
+// Error looks up code's registered status+message and writes the response.
+// This is the preferred path for every error, fixed-message or internal.
+// err is optional (variadic so ordinary call sites don't pass nil): when
+// provided, the real error is logged server-side before responding with
+// code's generic client-safe message — this is how CodeInternal call sites
+// avoid leaking DB errors, file paths, etc. to the caller while still
+// preserving the detail in logs. If code isn't registered (a programmer
+// error — e.g. a stray zero-value Code), logs it and falls back to
+// CodeInternal rather than propagating an unregistered status/message.
+func Error(c *pine.Ctx, code Code, err ...error) error {
+	if len(err) > 0 && err[0] != nil {
+		logger.Error(err[0].Error())
+	}
+	e, ok := registry[code]
+	if !ok {
+		logger.Error("apierr: unregistered code: " + string(code))
+		code, e = CodeInternal, registry[CodeInternal]
+	}
+	return Respond(c, e.Status, string(code), e.Message)
+}
+
+// Fallback codes — escape hatches for the rare call sites where the message
+// is genuinely dynamic at runtime (forwarded upstream errors, echoed invalid
+// input) and tagged directly via Respond rather than Error. Reaching for
+// these should be rare; a recurring case should get its own named Code.
+var (
+	CodeInvalidRequest = newCode("invalid_request", http.StatusBadRequest, "invalid request")
+	CodeUnauthorized   = newCode("unauthorized", http.StatusUnauthorized, "unauthorized")
+	CodeNotFound       = newCode("not_found", http.StatusNotFound, "not found")
+	CodeConflict       = newCode("conflict", http.StatusConflict, "conflict") // unused today — reserved for the first real 409
+)
+
+// 400 Bad Request
+var (
+	CodeIDRequired                   = newCode("id_required", http.StatusBadRequest, "id is required")
+	CodeInvalidRequestBody           = newCode("invalid_request_body", http.StatusBadRequest, "invalid request body")
+	CodeNameRequired                 = newCode("name_required", http.StatusBadRequest, "name is required")
+	CodeInvalidRoleID                = newCode("invalid_role_id", http.StatusBadRequest, "invalid role id")
+	CodeUsernameAndPasswordRequired  = newCode("username_and_password_required", http.StatusBadRequest, "username and password are required")
+	CodeCurrentPasswordRequired      = newCode("current_password_required", http.StatusBadRequest, "current_password is required")
+	CodeNewPasswordRequired          = newCode("new_password_required", http.StatusBadRequest, "new_password is required")
+	CodeEmailRequired                = newCode("email_required", http.StatusBadRequest, "email is required")
+	CodeUsernameRequired             = newCode("username_required", http.StatusBadRequest, "username is required")
+	CodeFileTooLarge                 = newCode("file_too_large", http.StatusBadRequest, "file size exceeds the limit")
+	CodePersonFieldsRequired         = newCode("person_fields_required", http.StatusBadRequest, "given_name, family_name and sex are required")
+	CodeInvalidJSONBody              = newCode("invalid_json_body", http.StatusBadRequest, "invalid JSON body")
+	CodeInvalidBirthdateFormat       = newCode("invalid_birthdate_format", http.StatusBadRequest, "invalid birthdate format, expected YYYY-MM-DD")
+	CodeNameAndGroupRequired         = newCode("name_and_group_required", http.StatusBadRequest, "name and group are required")
+	CodePrivilegeOrPolicyRequired    = newCode("privilege_or_policy_required", http.StatusBadRequest, "one of 'privilege', 'privileges', or 'policy' is required")
+	CodePersonIDAndPushTokenRequired = newCode("person_id_and_push_token_required", http.StatusBadRequest, "person_id and push_token are required")
+	CodeUserFieldsRequired           = newCode("user_fields_required", http.StatusBadRequest, "person_id, username, password and role_id are required")
+	CodePrivilegeRequired            = newCode("privilege_required", http.StatusBadRequest, "privilege is required")
+	CodeSourceRequired               = newCode("source_required", http.StatusBadRequest, "source is required")
+	CodeUserIDRequired               = newCode("user_id_required", http.StatusBadRequest, "user_id is required")
+	CodeValidRoleIDRequired          = newCode("valid_role_id_required", http.StatusBadRequest, "valid role id is required")
+	CodePrivilegesOrPolicyRequired   = newCode("privileges_or_policy_required", http.StatusBadRequest, "'privileges' array or 'policy' name is required")
+)
+
+// 401 Unauthorized
+var (
+	CodeUnauthenticated          = newCode("unauthenticated", http.StatusUnauthorized, "unauthenticated")
+	CodeMissingToken             = newCode("missing_token", http.StatusUnauthorized, "missing token")
+	CodeInvalidToken             = newCode("invalid_token", http.StatusUnauthorized, "invalid token")
+	CodeTokenRequired            = newCode("token_required", http.StatusUnauthorized, "token required")
+	CodeMissingAPIKey            = newCode("missing_api_key", http.StatusUnauthorized, "missing API key")
+	CodeMalformedAuthHeader      = newCode("malformed_auth_header", http.StatusUnauthorized, "malformed Authorization header")
+	CodeInvalidAPIKey            = newCode("invalid_api_key", http.StatusUnauthorized, "invalid API key")
+	CodeMissingOrMalformedAPIKey = newCode("missing_or_malformed_api_key", http.StatusUnauthorized, "missing or malformed API key")
+	CodeInvalidCredentials       = newCode("invalid_credentials", http.StatusUnauthorized, "invalid credentials")
+	CodeCurrentPasswordIncorrect = newCode("current_password_incorrect", http.StatusUnauthorized, "current password is incorrect")
+)
+
+// 403 Forbidden
+var (
+	CodeForbidden                 = newCode("forbidden", http.StatusForbidden, "forbidden")
+	CodeCannotResetOthersPassword = newCode("cannot_reset_others_password", http.StatusForbidden, "cannot reset another user's password")
+)
+
+// 404 Not Found
+var (
+	CodeUserNotFound        = newCode("user_not_found", http.StatusNotFound, "user not found")
+	CodePersonNotFound      = newCode("person_not_found", http.StatusNotFound, "person not found")
+	CodePatientNotFound     = newCode("patient_not_found", http.StatusNotFound, "patient not found")
+	CodeRoleNotFound        = newCode("role_not_found", http.StatusNotFound, "role not found")
+	CodeExtensionNotFound   = newCode("extension_not_found", http.StatusNotFound, "extension not found")
+	CodeExtensionNotRunning = newCode("extension_not_running", http.StatusNotFound, "extension not running")
+	CodeActionNotFound      = newCode("action_not_found", http.StatusNotFound, "action not found")
+)
+
+// 423 Locked
+var CodeAccountLocked = newCode("account_locked", http.StatusLocked, "account temporarily locked due to repeated failed login attempts")
+
+// 500 Internal Server Error
+var (
+	CodePrivilegeCheckFailed = newCode("privilege_check_failed", http.StatusInternalServerError, "could not check privileges")
+	CodeTokenIssueFailed     = newCode("token_issue_failed", http.StatusInternalServerError, "could not issue token")
+	CodeInternal             = newCode("internal_error", http.StatusInternalServerError, "internal server error")
+)

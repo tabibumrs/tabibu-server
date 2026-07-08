@@ -5,10 +5,12 @@ import (
 
 	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
 	pkgextension "github.com/Nexus-Labs-254/Tabibu-Server/pkg/extension"
 )
 
 type Handler struct {
+	apierr.Responder
 	repo          repo.Repository
 	rbac          module.RBACChecker
 	runtime       pkgextension.ExtensionRuntime
