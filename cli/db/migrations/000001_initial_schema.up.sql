@@ -1450,6 +1450,35 @@ CREATE TABLE "public"."resource_access_grants" (
     UNIQUE ("resource_table", "resource_id", "user_id")
 );
 
+-- =============================================================================
+-- Extensions — installed third-party integrations and add-ons
+-- =============================================================================
+CREATE TABLE "public"."extensions" (
+    "id"                  uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    "name"                text        UNIQUE NOT NULL,
+    "version"             text        NOT NULL,
+    "description"         text        NOT NULL DEFAULT '',
+    "author"              text        NOT NULL DEFAULT '',
+    "category"            text        NOT NULL DEFAULT 'other',
+    "required_privilege"  text,
+    "subscribe_events"    jsonb       NOT NULL DEFAULT '[]',
+    "status"              text        NOT NULL DEFAULT 'installed',
+    "is_enabled"          bool        NOT NULL DEFAULT true,
+    "auto_update"         bool        NOT NULL DEFAULT false,
+    "stop_grace_period"   int         NOT NULL DEFAULT 30,
+    "binary_path"         text        NOT NULL DEFAULT 'bin/extension', 
+    "has_ui"              bool        NOT NULL DEFAULT false,
+    "ui_port"             int,
+    "ui_path"             text,
+    "config"              jsonb       NOT NULL DEFAULT '{}',
+    "api_key_id"          text,
+    "installed_at"        timestamptz NOT NULL DEFAULT now(),
+    "installed_by"        uuid,
+    "last_updated_at"     timestamptz,
+    "stopped_at"          timestamptz,
+    "voided"              bool        NOT NULL DEFAULT false
+);
+
 -- Foreign key constraints
 -- Schema: public
 ALTER TABLE "public"."admissions" ADD CONSTRAINT "fk_admissions_bed_id_beds_id" FOREIGN KEY("bed_id") REFERENCES "public"."beds"("id");
@@ -1688,6 +1717,7 @@ ALTER TABLE "public"."push_notification_data" ADD CONSTRAINT "fk_push_notificati
 ALTER TABLE "public"."restricted_resources" ADD CONSTRAINT "fk_restricted_resources_restricted_by_users_id" FOREIGN KEY("restricted_by") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."resource_access_grants" ADD CONSTRAINT "fk_resource_access_grants_user_id_users_id" FOREIGN KEY("user_id") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."resource_access_grants" ADD CONSTRAINT "fk_resource_access_grants_granted_by_users_id" FOREIGN KEY("granted_by") REFERENCES "public"."users"("id");
+ALTER TABLE "public"."extensions" ADD CONSTRAINT "fk_extensions_installed_by_users_id" FOREIGN KEY("installed_by") REFERENCES "public"."users"("id") ON DELETE SET NULL;
 -- =============================================================================
 -- How the generic model expresses each department (no DDL required):
 --   LAB    : orderable(concept class 'LabTest', dept=Laboratory). order -> obs
