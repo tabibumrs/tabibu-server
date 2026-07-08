@@ -23,6 +23,10 @@ import (
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
 )
 
+// maxExtractedFileBytes is the per-file decompressed size limit during extraction.
+// A zip entry that decompresses beyond this limit is rejected to prevent zip bombs.
+const maxExtractedFileBytes = 500 * 1024 * 1024 // 500 MB
+
 // Manager handles install and uninstall of .tabibu extension packages.
 // It is the single code path used by both the CLI and the supervisor's
 // missing-binary recovery logic.
@@ -32,6 +36,9 @@ type Manager struct {
 }
 
 func NewManager(cfg config.ExtensionConfig, r repo.Repository) *Manager {
+	if cfg.RegistryURL != "" && cfg.RegistryPublicKey == "" {
+		panic("extension: registry_url is configured but registry_public_key is missing — unsigned packages would be accepted from the registry")
+	}
 	return &Manager{cfg: cfg, repo: r}
 }
 
@@ -86,10 +93,13 @@ func (m *Manager) installPackage(ctx context.Context, data []byte) error {
 		return fmt.Errorf("open package: %w", err)
 	}
 
-	// Verify signature before extracting any files.
+	// Verify signature and collect per-file expected hashes before extracting.
+	var hashes map[string]string
 	if m.cfg.RegistryPublicKey != "" {
-		if err := verifyPackage(zr, m.cfg.RegistryPublicKey); err != nil {
-			return fmt.Errorf("extension install: signature: %w", err)
+		var verifyErr error
+		hashes, verifyErr = verifyPackage(zr, m.cfg.RegistryPublicKey)
+		if verifyErr != nil {
+			return fmt.Errorf("extension install: signature: %w", verifyErr)
 		}
 	}
 
@@ -106,7 +116,7 @@ func (m *Manager) installPackage(ctx context.Context, data []byte) error {
 		return fmt.Errorf("extension install: mkdir %s: %w", destDir, err)
 	}
 
-	if err := extractZip(zr, destDir); err != nil {
+	if err := extractZip(zr, destDir, hashes); err != nil {
 		return fmt.Errorf("extension install: extract: %w", err)
 	}
 
@@ -147,21 +157,21 @@ func (m *Manager) upsertExtension(ctx context.Context, mf Manifest) error {
 	}
 
 	ext := models.Extension{
-		Name:              e.Name,
-		Version:           e.Version,
-		Description:       e.Description,
-		Author:            e.Author,
-		Category:          e.Category,
+		Name:               e.Name,
+		Version:            e.Version,
+		Description:        e.Description,
+		Author:             e.Author,
+		Category:           e.Category,
 		RequiredPrivileges: reqPrivs,
-		HasUI:             e.UI.HasUI,
-		UIPort:            uiPort,
-		StopGracePeriod:   mf.GracePeriod(),
-		SubscribeEvents:   subscribeEvents,
-		Config:            json.RawMessage(`{}`),
-		BinaryPath:        mf.DefaultBinaryPath(),
-		InstalledAt:       time.Now(),
-		Status:            "installed",
-		IsEnabled:         true,
+		HasUI:              e.UI.HasUI,
+		UIPort:             uiPort,
+		StopGracePeriod:    mf.GracePeriod(),
+		SubscribeEvents:    subscribeEvents,
+		Config:             json.RawMessage(`{}`),
+		BinaryPath:         mf.DefaultBinaryPath(),
+		InstalledAt:        time.Now(),
+		Status:             "installed",
+		IsEnabled:          true,
 	}
 
 	existing, err := m.repo.GetExtension(ctx, e.Name)
@@ -223,71 +233,98 @@ func readManifest(zr *zip.Reader) (Manifest, error) {
 	return Manifest{}, fmt.Errorf("manifest.toml not found in package")
 }
 
-func verifyPackage(zr *zip.Reader, pubKeyB64 string) error {
+// verifyPackage verifies the Ed25519 signature over SHA256SUMS and returns
+// the parsed filename→hexhash map for per-file integrity checks during extraction.
+// The signature covers SHA256(SHA256SUMS bytes), so every listed file is
+// transitively authenticated by the package publisher's private key.
+func verifyPackage(zr *zip.Reader, pubKeyB64 string) (map[string]string, error) {
 	raw, err := base64.StdEncoding.DecodeString(pubKeyB64)
 	if err != nil {
-		return fmt.Errorf("decode public key: %w", err)
+		return nil, fmt.Errorf("decode public key: %w", err)
 	}
 	if len(raw) != ed25519.PublicKeySize {
-		return fmt.Errorf("public key must be %d bytes", ed25519.PublicKeySize)
+		return nil, fmt.Errorf("public key must be %d bytes", ed25519.PublicKeySize)
 	}
 	pubKey := ed25519.PublicKey(raw)
 
-	// Read manifest.toml bytes for hashing.
-	var manifestBytes []byte
+	var sumsBytes []byte
 	var sigBytes []byte
 
 	for _, f := range zr.File {
 		switch f.Name {
-		case "manifest.toml":
+		case "SHA256SUMS":
 			rc, err := f.Open()
 			if err != nil {
-				return err
+				return nil, err
 			}
-			manifestBytes, err = io.ReadAll(rc)
+			sumsBytes, err = io.ReadAll(rc)
 			rc.Close()
 			if err != nil {
-				return err
+				return nil, err
 			}
 		case "signature.sig":
 			rc, err := f.Open()
 			if err != nil {
-				return err
+				return nil, err
 			}
 			encoded, err := io.ReadAll(rc)
 			rc.Close()
 			if err != nil {
-				return err
+				return nil, err
 			}
 			sigBytes, err = base64.StdEncoding.DecodeString(strings.TrimSpace(string(encoded)))
 			if err != nil {
-				return fmt.Errorf("decode signature: %w", err)
+				return nil, fmt.Errorf("decode signature: %w", err)
 			}
 		}
 	}
 
-	if len(manifestBytes) == 0 {
-		return fmt.Errorf("manifest.toml not found")
+	if len(sumsBytes) == 0 {
+		return nil, fmt.Errorf("SHA256SUMS not found in package")
 	}
 	if len(sigBytes) == 0 {
-		return fmt.Errorf("signature.sig not found")
+		return nil, fmt.Errorf("signature.sig not found in package")
 	}
 
-	hash := sha256.Sum256(manifestBytes)
+	hash := sha256.Sum256(sumsBytes)
 	if !ed25519.Verify(pubKey, hash[:], sigBytes) {
-		return fmt.Errorf("signature verification failed")
+		return nil, fmt.Errorf("signature verification failed")
 	}
-	return nil
+	return parseSHA256Sums(sumsBytes), nil
 }
 
-func extractZip(zr *zip.Reader, destDir string) error {
+// parseSHA256Sums parses a SHA256SUMS file (sha256sum -b format) into a
+// filename → lowercase hex-hash map.
+func parseSHA256Sums(data []byte) map[string]string {
+	hashes := make(map[string]string)
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		// Format is "<hexhash>  <filename>" (two spaces).
+		parts := strings.SplitN(line, "  ", 2)
+		if len(parts) == 2 {
+			hashes[strings.TrimSpace(parts[1])] = strings.ToLower(strings.TrimSpace(parts[0]))
+		}
+	}
+	return hashes
+}
+
+// extractZip extracts all regular files from zr into destDir.
+// hashes maps archive path → expected lowercase hex SHA-256; when non-nil,
+// each extracted file's hash is verified before the write is committed.
+// Pass nil to skip hash verification (dev installs with no public key configured).
+func extractZip(zr *zip.Reader, destDir string, hashes map[string]string) error {
+	cleanDest := filepath.Clean(destDir) + string(os.PathSeparator)
 	for _, f := range zr.File {
-		if f.Name == "signature.sig" {
-			continue // not needed on disk after verification
+		// Skip package metadata files — they are not written to disk.
+		if f.Name == "signature.sig" || f.Name == "SHA256SUMS" {
+			continue
 		}
 		dest := filepath.Join(destDir, filepath.Clean(f.Name))
 		// Guard against zip-slip attacks.
-		if !strings.HasPrefix(dest, filepath.Clean(destDir)+string(os.PathSeparator)) && dest != filepath.Clean(destDir) {
+		if !strings.HasPrefix(dest, cleanDest) && dest != filepath.Clean(destDir) {
 			return fmt.Errorf("illegal path in package: %s", f.Name)
 		}
 		if f.FileInfo().IsDir() {
@@ -308,11 +345,30 @@ func extractZip(zr *zip.Reader, destDir string) error {
 			rc.Close()
 			return err
 		}
-		_, err = io.Copy(out, rc) //nolint:gosec
+
+		hasher := sha256.New()
+		lr := &io.LimitedReader{R: rc, N: maxExtractedFileBytes + 1}
+		_, err = io.Copy(out, io.TeeReader(lr, hasher))
 		out.Close()
 		rc.Close()
+
+		if lr.N == 0 {
+			_ = os.Remove(dest)
+			return fmt.Errorf("file %s exceeds maximum allowed size (%d bytes)", f.Name, maxExtractedFileBytes)
+		}
 		if err != nil {
 			return err
+		}
+		if hashes != nil {
+			expected, listed := hashes[f.Name]
+			if !listed {
+				_ = os.Remove(dest)
+				return fmt.Errorf("file %s is not listed in SHA256SUMS", f.Name)
+			}
+			if got := fmt.Sprintf("%x", hasher.Sum(nil)); got != expected {
+				_ = os.Remove(dest)
+				return fmt.Errorf("file %s: SHA-256 mismatch (want %s, got %s)", f.Name, expected, got)
+			}
 		}
 	}
 	return nil

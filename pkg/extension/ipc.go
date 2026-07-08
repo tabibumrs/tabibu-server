@@ -8,9 +8,12 @@ import (
 	"io"
 	"sync"
 	"time"
+
+	"github.com/BryanMwangi/pine/logger"
 )
 
 const defaultCallTimeout = 30 * time.Second
+const maxIPCLineBytes = 4 * 1024 * 1024 // 4 MB per message; large enough for any real payload
 
 // Conn manages the stdio JSON-RPC channel to a single extension process.
 // stdin (runtime → extension) and stdout (extension → runtime) are the
@@ -65,6 +68,7 @@ func (c *Conn) Call(ctx context.Context, msg RuntimeMessage) (ExtensionMessage, 
 
 func (c *Conn) readLoop(r io.Reader, handler func(ExtensionMessage)) {
 	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, maxIPCLineBytes), maxIPCLineBytes)
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		if len(line) == 0 {
@@ -83,5 +87,8 @@ func (c *Conn) readLoop(r io.Reader, handler func(ExtensionMessage)) {
 		if handler != nil {
 			handler(msg)
 		}
+	}
+	if err := scanner.Err(); err != nil {
+		logger.Error("extension ipc: read loop exited: " + err.Error())
 	}
 }

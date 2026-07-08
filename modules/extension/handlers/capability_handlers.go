@@ -40,6 +40,33 @@ func (h *Handler) GetCapabilities(c *pine.Ctx) error {
 func (h *Handler) InvokeAction(c *pine.Ctx) error {
 	actionID := c.Params("id")
 
+	// Enforce the same privilege gate as GetCapabilities: non-admin callers must
+	// hold all privileges required by the extension that owns the action.
+	claims, _ := middlewares.CurrentUser(c)
+	if !claims.IsSuperAdmin {
+		privReqs, found := h.runtime.ActionPrivileges(c.Context(), actionID)
+		if !found {
+			return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "action not found"})
+		}
+		if len(privReqs) > 0 {
+			userPrivs, err := h.rbac.ListPrivileges(c.Context(), claims.RoleID)
+			if err != nil {
+				return c.Status(http.StatusInternalServerError).JSON(
+					map[string]string{"error": "failed to load privileges"},
+				)
+			}
+			privSet := make(map[string]bool, len(userPrivs))
+			for _, p := range userPrivs {
+				privSet[p] = true
+			}
+			for _, req := range privReqs {
+				if !privSet[req] {
+					return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+				}
+			}
+		}
+	}
+
 	var input json.RawMessage
 	if c.Request.Body != nil {
 		if err := json.NewDecoder(c.Request.Body).Decode(&input); err != nil && err.Error() != "EOF" {

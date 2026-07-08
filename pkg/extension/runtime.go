@@ -43,6 +43,13 @@ type ExtensionRuntime interface {
 	// each server start; never written to disk. Extensions receive it via
 	// EXT_JWT_SECRET injected into their process environment.
 	ExtJWTSecret() string
+	// ExtAPIKeyOwner returns the extension name that owns the given API key,
+	// and reports whether it is a currently-active per-spawn key. Used by the
+	// AuthenticateExtAPIKey inline middleware on POST /extensions/:name/token.
+	ExtAPIKeyOwner(key string) (string, bool)
+	// ActionPrivileges returns the required privilege set for the extension that
+	// owns actionID. Returns (nil, false) when no registered extension owns it.
+	ActionPrivileges(ctx context.Context, actionID string) ([]string, bool)
 }
 
 // ExtensionStatus summarises the live state of an extension process.
@@ -299,3 +306,11 @@ func (r *Runtime) PushConfigUpdate(_ context.Context, name string, cfg json.RawM
 // ExtJWTSecret returns the ephemeral HS256 secret for signing extension WebView
 // JWTs. Generated once at construction; never persisted to disk or config.
 func (r *Runtime) ExtJWTSecret() string { return r.extJWTSecret }
+
+// ExtAPIKeyOwner returns the extension name that owns the given per-spawn API key.
+func (r *Runtime) ExtAPIKeyOwner(key string) (string, bool) { return r.sup.extAPIKeyOwner(key) }
+
+// ActionPrivileges returns the required privilege set for the extension that owns actionID.
+func (r *Runtime) ActionPrivileges(_ context.Context, actionID string) ([]string, bool) {
+	return r.registry.ActionPrivileges(actionID)
+}

@@ -57,6 +57,10 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	authed.Get("/capabilities", h.GetCapabilities)
 	authed.Post("/actions/:id", h.InvokeAction)
 	authed.Get("/extensions/:name/token", h.ExtToken)
+	// Extension API keys must not authenticate any other route. The inline middleware
+	// validates the key and stores the extension name in Locals.
+	extauthed := v1.Group("/extensions", middlewares.AuthenticateExtAPIKey(m.runtime.ExtAPIKeyOwner))
+	extauthed.Post("/:name/token", h.ExtToken)
 
 	view := v1.Group("/extensions", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, extprivileges.ViewExtensions))
 	view.Get("/", h.ListExtensions)
@@ -94,7 +98,7 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Post("/:name/reload", h.ReloadExtension)
 	g.Post("/:name/update", h.UpdateExtension)
 	g.Delete("/:name", h.RemoveExtension)
-	g.Post("/:name/token", h.ExtToken)
+	// POST /:name/token handled in RegisterRoutes with extension-specific middleware.
 }
 
 // RegisterJobs implements module.CronModule.

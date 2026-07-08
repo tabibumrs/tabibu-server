@@ -103,6 +103,22 @@ func (r *Registry) GetCapabilities(_ context.Context, privileges []string) Capab
 	return caps
 }
 
+// ActionPrivileges returns the required privilege set for the extension that owns
+// actionID. Returns (nil, false) when no registered extension owns the action.
+// Returns (nil, true) when the owning extension has no required privileges.
+func (r *Registry) ActionPrivileges(actionID string) ([]string, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, reg := range r.extensions {
+		for _, action := range reg.manifest.Contributes.Actions {
+			if action.ID == actionID {
+				return reg.privReqs, true
+			}
+		}
+	}
+	return nil, false
+}
+
 // ownerOf returns the extension name that owns a given action ID.
 func (r *Registry) ownerOf(actionID string) (string, bool) {
 	r.mu.RLock()

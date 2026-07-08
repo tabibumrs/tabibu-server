@@ -15,10 +15,14 @@ import (
 // so hot-reloaded key additions and revocations take effect on the next request
 // without a server restart.
 //
+// An optional extKeyValidator (e.g. runtime.ValidateExtAPIKey) is checked after
+// static keys, allowing per-spawn extension API keys to authenticate without
+// being stored in the config file.
+//
 // On success it sets auth.Claims{IsSuperAdmin: true} in Ctx.Locals — API key
 // callers are treated as trusted operators, which lets them bypass RequirePrivilege
 // checks exactly like the super_admin JWT path does.
-func AuthenticateAPIKey(keys *[]config.APIKeyEntry) pine.Middleware {
+func AuthenticateAPIKey(keys *[]config.APIKeyEntry, extKeyValidator ...func(string) bool) pine.Middleware {
 	return func(next pine.Handler) pine.Handler {
 		return func(c *pine.Ctx) error {
 			raw := c.Header("Authorization")
@@ -32,7 +36,16 @@ func AuthenticateAPIKey(keys *[]config.APIKeyEntry) pine.Middleware {
 				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "malformed Authorization header"})
 			}
 
-			if !isValidAPIKey(key, keys) {
+			valid := isValidAPIKey(key, keys)
+			if !valid {
+				for _, fn := range extKeyValidator {
+					if fn(key) {
+						valid = true
+						break
+					}
+				}
+			}
+			if !valid {
 				logger.Error("api-key auth: invalid API key")
 				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid API key"})
 			}

@@ -212,12 +212,21 @@ func (h *Handler) ExtToken(c *pine.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "extension not found"})
 	}
 
+	// POST is the extension's API-key startup exchange. Verify the key belongs to
+	// this specific extension to prevent cross-extension token impersonation.
+	if c.Request.Method == http.MethodPost {
+		if claims, ok := middlewares.CurrentUser(c); ok && claims.IsExtension() {
+			if claims.Subject != name {
+				return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+			}
+		}
+	}
+
 	// GET /token is the user-JWT path (app fetching token for a WebView). The caller
-	// must hold ALL of the extension's required privileges. Super admins bypass this.
-	// POST is the extension's own API-key startup exchange — CurrentUser returns false
-	// on that path so the check is skipped automatically.
+	// must hold ALL of the extension's required privileges. Super admins and extension
+	// callers (POST path) bypass this check.
 	if len(ext.RequiredPrivileges) > 0 {
-		if claims, ok := middlewares.CurrentUser(c); ok && !claims.IsSuperAdmin {
+		if claims, ok := middlewares.CurrentUser(c); ok && !claims.IsSuperAdmin && !claims.IsExtension() {
 			for _, priv := range ext.RequiredPrivileges {
 				hasPriv, err := h.rbac.HasPrivilege(c.Context(), claims.RoleID, priv)
 				if err != nil {

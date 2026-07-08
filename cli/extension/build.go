@@ -92,7 +92,47 @@ func buildPackage(srcDir string) error {
 		return fmt.Errorf("go build: %w", err)
 	}
 
-	// Optionally sign the manifest.
+	// Collect all file entries that will go into the archive.
+	type fileEntry struct {
+		srcPath  string
+		archPath string
+	}
+	entries := []fileEntry{
+		{srcPath: manifestPath, archPath: "manifest.toml"},
+		{srcPath: outBin, archPath: "bin/" + platformBin},
+	}
+	uiDist := filepath.Join(srcDir, "ui", "dist")
+	if _, err := os.Stat(uiDist); err == nil {
+		if err := filepath.Walk(uiDist, func(path string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() {
+				return err
+			}
+			rel, err := filepath.Rel(uiDist, path)
+			if err != nil {
+				return err
+			}
+			entries = append(entries, fileEntry{
+				srcPath:  path,
+				archPath: "ui/dist/" + strings.ReplaceAll(rel, string(filepath.Separator), "/"),
+			})
+			return nil
+		}); err != nil {
+			return fmt.Errorf("walk ui/dist: %w", err)
+		}
+	}
+
+	// Hash every file to build SHA256SUMS.
+	var sumsBuilder strings.Builder
+	for _, e := range entries {
+		h, err := hashFile(e.srcPath)
+		if err != nil {
+			return fmt.Errorf("hash %s: %w", e.srcPath, err)
+		}
+		fmt.Fprintf(&sumsBuilder, "%x  %s\n", h, e.archPath)
+	}
+	sumsBytes := []byte(sumsBuilder.String())
+
+	// Optionally sign SHA256SUMS (not the manifest — the sums file covers everything).
 	var sigBytes []byte
 	if keyB64 := os.Getenv("TABIBU_SIGN_KEY"); keyB64 != "" {
 		raw, err := base64.StdEncoding.DecodeString(keyB64)
@@ -100,12 +140,12 @@ func buildPackage(srcDir string) error {
 			return fmt.Errorf("decode TABIBU_SIGN_KEY: %w", err)
 		}
 		key := ed25519.PrivateKey(raw)
-		hash := sha256.Sum256(data)
+		hash := sha256.Sum256(sumsBytes)
 		sig := ed25519.Sign(key, hash[:])
 		sigBytes = []byte(base64.StdEncoding.EncodeToString(sig))
 	}
 
-	// Assemble the .tabibu zip.
+	// Assemble the .tabibu zip: SHA256SUMS and signature first, then content.
 	outName := name + "-" + version + ".tabibu"
 	outFile, err := os.Create(outName)
 	if err != nil {
@@ -116,22 +156,14 @@ func buildPackage(srcDir string) error {
 	zw := zip.NewWriter(outFile)
 	defer zw.Close()
 
-	if err := addFileToZip(zw, manifestPath, "manifest.toml"); err != nil {
+	w, err := zw.Create("SHA256SUMS")
+	if err != nil {
 		return err
 	}
-	if err := addFileToZip(zw, outBin, "bin/"+platformBin); err != nil {
+	if _, err := w.Write(sumsBytes); err != nil {
 		return err
 	}
 
-	// Include ui/dist/ if it exists.
-	uiDist := filepath.Join(srcDir, "ui", "dist")
-	if _, err := os.Stat(uiDist); err == nil {
-		if err := addDirToZip(zw, uiDist, "ui/dist"); err != nil {
-			return err
-		}
-	}
-
-	// Write signature if present.
 	if len(sigBytes) > 0 {
 		w, err := zw.Create("signature.sig")
 		if err != nil {
@@ -142,8 +174,31 @@ func buildPackage(srcDir string) error {
 		}
 	}
 
+	for _, e := range entries {
+		if err := addFileToZip(zw, e.srcPath, e.archPath); err != nil {
+			return err
+		}
+	}
+
 	fmt.Printf("Built %s\n", outName)
 	return nil
+}
+
+// hashFile computes the SHA-256 hash of a file by streaming it — avoids loading
+// the entire binary into RAM.
+func hashFile(path string) ([32]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return [32]byte{}, err
+	}
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum, nil
 }
 
 func addFileToZip(zw *zip.Writer, src, dest string) error {

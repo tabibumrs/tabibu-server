@@ -2,6 +2,8 @@ package extension
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -36,10 +38,35 @@ type supervisor struct {
 
 	conns     sync.Map // name → *Conn
 	ports     sync.Map // name → int
+	extKeys   sync.Map // API key → ext name; populated per-spawn, removed on exit
 	nextPort  int
 	portMu    sync.Mutex
 	cancelFns sync.Map // name → context.CancelFunc
 	devDirs   sync.Map // name → source dir  (dev extensions only; not persisted to DB)
+}
+
+// generateExtAPIKey creates a 32-byte random API key, registers it in
+// s.extKeys, and returns it. The caller injects it into the child process's
+// environment as EXT_API_KEY — no file is written.
+func (s *supervisor) generateExtAPIKey(extName string) string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		logger.Error(fmt.Sprintf("extension supervisor: %s: generate api key: %v", extName, err))
+		return ""
+	}
+	key := hex.EncodeToString(b)
+	s.extKeys.Store(key, extName)
+	return key
+}
+
+// extAPIKeyOwner returns the extension name that owns key, if it is a currently-registered
+// extension API key. The second return is false when the key is unknown or revoked.
+func (s *supervisor) extAPIKeyOwner(key string) (string, bool) {
+	v, ok := s.extKeys.Load(key)
+	if !ok {
+		return "", false
+	}
+	return v.(string), true
 }
 
 // msgHandler processes unsolicited messages from an extension (events,
@@ -212,31 +239,41 @@ func (s *supervisor) spawn(ctx context.Context, ext models.Extension, binary str
 
 		port := s.allocatePort(ext.Name)
 		logWriter := s.logWriter(ext.Name)
+		dataDir := filepath.Join(s.cfg.DataDir, "extensions", ext.Name)
+		_ = os.MkdirAll(dataDir, 0o750)
+
+		// Fresh API key per spawn — revoked when the process exits.
+		apiKey := s.generateExtAPIKey(ext.Name)
 
 		cmd := exec.CommandContext(ctx, binary)
+		_, isDev := s.devDirs.Load(ext.Name)
 		cmd.Env = []string{
 			"EXT_NAME=" + ext.Name,
 			"EXT_HTTP_PORT=" + strconv.Itoa(port),
-			"EXT_DATA_DIR=" + filepath.Join(s.cfg.DataDir, "extensions", ext.Name),
-			"EXT_DEV=" + boolEnv(len(s.cfg.DevPaths) > 0),
+			"EXT_DATA_DIR=" + dataDir,
+			"EXT_DEV=" + boolEnv(isDev),
 			"EXT_JWT_SECRET=" + s.jwtSecret,
 			"EXT_SERVER_URL=" + s.serverURL,
+			"EXT_API_KEY=" + apiKey,
 		}
 
 		stdin, err := cmd.StdinPipe()
 		if err != nil {
 			logger.Error(fmt.Sprintf("extension supervisor: %s: stdin pipe: %v", ext.Name, err))
+			s.extKeys.Delete(apiKey)
 			return
 		}
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
 			logger.Error(fmt.Sprintf("extension supervisor: %s: stdout pipe: %v", ext.Name, err))
+			s.extKeys.Delete(apiKey)
 			return
 		}
 		cmd.Stderr = logWriter
 
 		if err := cmd.Start(); err != nil {
 			logger.Error(fmt.Sprintf("extension supervisor: %s: start: %v", ext.Name, err))
+			s.extKeys.Delete(apiKey)
 			logWriter.Close()
 			sleep(ctx, backoff)
 			backoff = min(backoff*backoffFactor, backoffMax)
@@ -253,8 +290,12 @@ func (s *supervisor) spawn(ctx context.Context, ext models.Extension, binary str
 		})
 		s.conns.Store(ext.Name, conn)
 
-		if err := cmd.Wait(); err != nil && ctx.Err() == nil {
-			logger.Error(fmt.Sprintf("extension supervisor: %s exited unexpectedly: %v — restarting in %s", ext.Name, err, backoff))
+		waitErr := cmd.Wait()
+		// Revoke the key immediately — a new one is issued on the next spawn.
+		s.extKeys.Delete(apiKey)
+
+		if waitErr != nil && ctx.Err() == nil {
+			logger.Error(fmt.Sprintf("extension supervisor: %s exited unexpectedly: %v — restarting in %s", ext.Name, waitErr, backoff))
 			s.conns.Delete(ext.Name)
 			logWriter.Close()
 			_ = s.repo.SetExtensionStatus(ctx, ext.Name, "crashed")
