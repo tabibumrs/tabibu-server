@@ -233,8 +233,17 @@ func (h *Handler) ExtToken(c *pine.Ctx) error {
 
 	privs := ext.RequiredPrivileges
 
+	// GET (user WebView): sign with the ephemeral ext secret so only the extension
+	// runtime can validate these tokens — the main auth secret stays isolated.
+	// POST (extension API-key exchange): sign with the main auth secret so Tabibu's
+	// standard auth middleware can validate the token on subsequent extension calls.
+	secret := h.jwtSecret
+	if c.Request.Method == http.MethodGet {
+		secret = h.extViewSecret
+	}
+
 	const ttl = time.Hour
-	signed, err := auth.GenerateExtensionToken(ext.Name, privs, h.jwtSecret, ttl)
+	signed, err := auth.GenerateExtensionToken(ext.Name, privs, secret, ttl)
 	if err != nil {
 		logger.Error(err.Error())
 		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": "could not issue token"})

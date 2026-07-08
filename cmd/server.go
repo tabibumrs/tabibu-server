@@ -209,10 +209,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	})
 
 	extRuntime := pkgextension.New(pkgextension.Deps{
-		Repo:     extensionrepo.New(deps.DB),
-		Cfg:      cfg.Extension,
-		Patients: patientsModule,
-		Broker:   messageBroker,
+		Repo:       extensionrepo.New(deps.DB),
+		Cfg:        cfg.Extension,
+		Patients:   patientsModule,
+		Broker:     messageBroker,
+		ServerPort: cfg.Server.Port,
 	})
 
 	mods := []module.Module{

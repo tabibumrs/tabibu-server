@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"time"
 
@@ -105,4 +107,16 @@ func ParseExtensionToken(tokenStr, secret string) (Claims, error) {
 		return Claims{}, fmt.Errorf("auth: token is not an extension token")
 	}
 	return claims, nil
+}
+
+// GenerateExtSecret creates a cryptographically random 32-byte secret for
+// signing extension WebView JWTs. Call once at supervisor startup — the same
+// secret is used for the lifetime of the server process. It is never written
+// to disk or config; extensions receive it via EXT_JWT_SECRET in their env.
+func GenerateExtSecret() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("auth: generate ext secret: %w", err)
+	}
+	return base64.URLEncoding.EncodeToString(b), nil
 }

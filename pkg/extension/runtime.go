@@ -13,6 +13,7 @@ import (
 	"github.com/Nexus-Labs-254/Tabibu-Server/config"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
 )
 
@@ -37,6 +38,11 @@ type ExtensionRuntime interface {
 	// If the extension is not currently running the call is a no-op (the extension
 	// will read the new config from the DB on next startup).
 	PushConfigUpdate(ctx context.Context, name string, cfg json.RawMessage) error
+	// ExtJWTSecret returns the ephemeral HS256 secret used to sign and validate
+	// extension WebView JWTs (GET /extensions/:name/token). Generated fresh on
+	// each server start; never written to disk. Extensions receive it via
+	// EXT_JWT_SECRET injected into their process environment.
+	ExtJWTSecret() string
 }
 
 // ExtensionStatus summarises the live state of an extension process.
@@ -48,21 +54,23 @@ type ExtensionStatus struct {
 
 // Deps are the dependencies injected into the Runtime at construction time.
 type Deps struct {
-	Repo     repo.Repository
-	Cfg      config.ExtensionConfig
-	Patients patients.Service
-	Broker   broker.Broker
+	Repo       repo.Repository
+	Cfg        config.ExtensionConfig
+	Patients   patients.Service
+	Broker     broker.Broker
+	ServerPort string // e.g. "3080" — extensions always connect via localhost
 }
 
 // Runtime is the concrete in-process Extension Runtime.
 // It owns the supervisor (process lifecycle), service proxy (domain calls),
 // capability registry, and event routing.
 type Runtime struct {
-	sup      *supervisor
-	proxy    *ServiceProxy
-	registry *Registry
-	broker   broker.Broker
-	cfg      config.ExtensionConfig
+	sup           *supervisor
+	proxy         *ServiceProxy
+	registry      *Registry
+	broker        broker.Broker
+	cfg           config.ExtensionConfig
+	extJWTSecret  string // ephemeral secret for WebView JWTs; injected into extension envs
 
 	// seenExtensions tracks extensions that have had their post-start setup
 	// (capability registration + broker subscriptions) performed. Using
@@ -78,11 +86,23 @@ func New(deps Deps) *Runtime {
 	proxy := NewServiceProxy(deps.Patients)
 	reg := newRegistry()
 
+	extSecret, err := auth.GenerateExtSecret()
+	if err != nil {
+		panic("extension runtime: cannot generate ext JWT secret: " + err.Error())
+	}
+
+	port := deps.ServerPort
+	if port == "" {
+		port = "8080"
+	}
+	serverURL := "http://localhost:" + port
+
 	r := &Runtime{
-		proxy:    proxy,
-		registry: reg,
-		broker:   deps.Broker,
-		cfg:      deps.Cfg,
+		proxy:        proxy,
+		registry:     reg,
+		broker:       deps.Broker,
+		cfg:          deps.Cfg,
+		extJWTSecret: extSecret,
 	}
 
 	r.sup = newSupervisor(deps.Cfg, deps.Repo, mgr, func(name string, msg ExtensionMessage) {
@@ -118,7 +138,7 @@ func New(deps Deps) *Runtime {
 		case MsgDrainDone:
 			logger.Info(fmt.Sprintf("extension runtime: %s: drain complete", name))
 		}
-	})
+	}, extSecret, serverURL)
 
 	return r
 }
@@ -275,3 +295,7 @@ func (r *Runtime) PushConfigUpdate(_ context.Context, name string, cfg json.RawM
 	payload, _ := json.Marshal(ConfigUpdatePayload{Config: cfg})
 	return conn.Send(RuntimeMessage{Type: MsgConfigUpdate, Data: payload})
 }
+
+// ExtJWTSecret returns the ephemeral HS256 secret for signing extension WebView
+// JWTs. Generated once at construction; never persisted to disk or config.
+func (r *Runtime) ExtJWTSecret() string { return r.extJWTSecret }

@@ -51,7 +51,7 @@ func New(deps module.Deps, cfg Config, runtime pkgextension.ExtensionRuntime) *M
 func (m *Module) Name() string { return "extension" }
 
 func (m *Module) RegisterRoutes(v1 *pine.Group) {
-	h := handlers.New(m.Repository, m.auth.RBAC, m.runtime, m.auth.JWTSecret, m.cfg.DevMode())
+	h := handlers.New(m.Repository, m.auth.RBAC, m.runtime, m.auth.JWTSecret, m.runtime.ExtJWTSecret(), m.cfg.DevMode())
 	// Capability discovery — any authenticated user; RBAC filtering happens inside the handler.
 	authed := v1.Group("", m.auth.Middleware)
 	authed.Get("/capabilities", h.GetCapabilities)
@@ -78,7 +78,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 // RegisterAPIRoutes exposes extension management on /v1/api
 // for the CLI. API-key auth sets IsSuperAdmin=true, so privilege checks pass.
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
-	h := handlers.New(m.Repository, m.auth.RBAC, m.runtime, m.auth.JWTSecret, m.cfg.DevMode())
+	h := handlers.New(m.Repository, m.auth.RBAC, m.runtime, m.auth.JWTSecret, m.runtime.ExtJWTSecret(), m.cfg.DevMode())
 
 	// Capability endpoints available on the API-key path too (IsSuperAdmin=true → all caps returned).
 	v1api.Get("/capabilities", h.GetCapabilities)

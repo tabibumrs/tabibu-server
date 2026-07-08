@@ -27,10 +27,12 @@ const (
 
 // supervisor owns the process lifecycle for all running extensions.
 type supervisor struct {
-	cfg     config.ExtensionConfig
-	repo    repo.Repository
-	manager *Manager
-	handler msgHandler
+	cfg       config.ExtensionConfig
+	repo      repo.Repository
+	manager   *Manager
+	handler   msgHandler
+	jwtSecret string // ephemeral WebView JWT secret, injected as EXT_JWT_SECRET
+	serverURL string // http://localhost:<port>, injected as EXT_SERVER_URL
 
 	conns     sync.Map // name → *Conn
 	ports     sync.Map // name → int
@@ -44,13 +46,15 @@ type supervisor struct {
 // heartbeats, service requests). Wired by the runtime in Phase 1d.
 type msgHandler func(name string, msg ExtensionMessage)
 
-func newSupervisor(cfg config.ExtensionConfig, r repo.Repository, m *Manager, h msgHandler) *supervisor {
+func newSupervisor(cfg config.ExtensionConfig, r repo.Repository, m *Manager, h msgHandler, jwtSecret, serverURL string) *supervisor {
 	return &supervisor{
-		cfg:      cfg,
-		repo:     r,
-		manager:  m,
-		handler:  h,
-		nextPort: portRangeStart,
+		cfg:       cfg,
+		repo:      r,
+		manager:   m,
+		handler:   h,
+		jwtSecret: jwtSecret,
+		serverURL: serverURL,
+		nextPort:  portRangeStart,
 	}
 }
 
@@ -215,6 +219,8 @@ func (s *supervisor) spawn(ctx context.Context, ext models.Extension, binary str
 			"EXT_HTTP_PORT=" + strconv.Itoa(port),
 			"EXT_DATA_DIR=" + filepath.Join(s.cfg.DataDir, "extensions", ext.Name),
 			"EXT_DEV=" + boolEnv(len(s.cfg.DevPaths) > 0),
+			"EXT_JWT_SECRET=" + s.jwtSecret,
+			"EXT_SERVER_URL=" + s.serverURL,
 		}
 
 		stdin, err := cmd.StdinPipe()

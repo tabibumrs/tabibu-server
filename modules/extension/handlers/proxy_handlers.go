@@ -27,7 +27,7 @@ func (h *Handler) ProxyUI(c *pine.Ctx) error {
 	if tok == "" {
 		return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "token required"})
 	}
-	claims, err := auth.ParseExtensionToken(tok, h.jwtSecret)
+	claims, err := auth.ParseExtensionToken(tok, h.extViewSecret)
 	if err != nil || claims.Subject != name {
 		return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid token"})
 	}
