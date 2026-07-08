@@ -28,8 +28,8 @@ type Capabilities struct {
 
 // registeredExtension holds a running extension's manifest and DB row.
 type registeredExtension struct {
-	manifest Manifest
-	privReq  *string // RequiredPrivilege from DB
+	manifest  Manifest
+	privReqs  []string // RequiredPrivileges from DB (all must be held by the caller)
 }
 
 // Registry holds the in-memory capability set populated when each extension
@@ -43,11 +43,11 @@ func newRegistry() *Registry {
 	return &Registry{extensions: make(map[string]registeredExtension)}
 }
 
-// register stores a running extension's manifest and privilege requirement.
-func (r *Registry) register(name string, mf Manifest, privReq *string) {
+// register stores a running extension's manifest and privilege requirements.
+func (r *Registry) register(name string, mf Manifest, privReqs []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.extensions[name] = registeredExtension{manifest: mf, privReq: privReq}
+	r.extensions[name] = registeredExtension{manifest: mf, privReqs: privReqs}
 }
 
 // unregister removes a stopped extension from the registry.
@@ -77,8 +77,17 @@ func (r *Registry) GetCapabilities(_ context.Context, privileges []string) Capab
 		Views:   []ViewMeta{},
 	}
 	for _, reg := range r.extensions {
-		if privSet != nil && reg.privReq != nil && !privSet[*reg.privReq] {
-			continue // caller lacks the required privilege for this extension
+		if privSet != nil {
+			allowed := true
+			for _, p := range reg.privReqs {
+				if !privSet[p] {
+					allowed = false
+					break
+				}
+			}
+			if !allowed {
+				continue // caller is missing at least one required privilege
+			}
 		}
 		for _, action := range reg.manifest.Contributes.Actions {
 			ctx := action.Context

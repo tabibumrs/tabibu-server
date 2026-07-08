@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/BurntSushi/toml"
 	"github.com/BryanMwangi/pine/logger"
+	"github.com/BurntSushi/toml"
 	"github.com/Nexus-Labs-254/Tabibu-Server/config"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients"
@@ -160,17 +160,16 @@ func (r *Runtime) onFirstHeartbeat(name string) {
 		return
 	}
 
-	// Prefer the RequiredPrivilege stored in DB; fall back to the manifest for
+	// Prefer RequiredPrivileges stored in DB; fall back to the manifest for
 	// dev extensions that are not persisted to the database.
-	var privReq *string
+	var privReqs []string
 	if ext, err := r.sup.repo.GetExtension(context.Background(), name); err == nil {
-		privReq = ext.RequiredPrivilege
-	} else if mf.Extension.Privileges.Required != "" {
-		s := mf.Extension.Privileges.Required
-		privReq = &s
+		privReqs = ext.RequiredPrivileges
+	} else {
+		privReqs = mf.Extension.Privileges.Required
 	}
 
-	r.registry.register(name, mf, privReq)
+	r.registry.register(name, mf, privReqs)
 	logger.Info(fmt.Sprintf("extension runtime: %s: capabilities registered", name))
 
 	// Phase 4: subscribe to broker events declared in the manifest.
@@ -184,7 +183,6 @@ func (r *Runtime) onFirstHeartbeat(name string) {
 func (r *Runtime) subscribeEvents(extName string, mf Manifest) {
 	topics := subscribeTopics(mf)
 	for _, topic := range topics {
-		topic := topic
 		err := r.broker.Subscribe(context.Background(), topic, "ext."+extName,
 			func(ctx context.Context, msg broker.Message) error {
 				conn, ok := r.sup.connFor(extName)

@@ -129,11 +129,7 @@ func (m *Manager) installPackage(ctx context.Context, data []byte) error {
 func (m *Manager) upsertExtension(ctx context.Context, mf Manifest) error {
 	e := mf.Extension
 
-	var reqPriv *string
-	if e.Privileges.Required != "" {
-		s := e.Privileges.Required
-		reqPriv = &s
-	}
+	reqPrivs := e.Privileges.Required
 
 	var subscribeEvents json.RawMessage
 	events := collectSubscribeEvents(mf)
@@ -156,7 +152,7 @@ func (m *Manager) upsertExtension(ctx context.Context, mf Manifest) error {
 		Description:       e.Description,
 		Author:            e.Author,
 		Category:          e.Category,
-		RequiredPrivilege: reqPriv,
+		RequiredPrivileges: reqPrivs,
 		HasUI:             e.UI.HasUI,
 		UIPort:            uiPort,
 		StopGracePeriod:   mf.GracePeriod(),

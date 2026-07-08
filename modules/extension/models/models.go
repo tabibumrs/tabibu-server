@@ -14,7 +14,7 @@ type Extension struct {
 	Description       string          `json:"description"`
 	Author            string          `json:"author"`
 	Category          string          `gorm:"not null;default:other"                        json:"category"`
-	RequiredPrivilege *string         `json:"required_privilege,omitempty"`
+	RequiredPrivileges []string        `gorm:"type:jsonb;serializer:json;not null;default:'[]'" json:"required_privileges"`
 	Status            string          `gorm:"not null;default:installed"                    json:"status"`
 	IsEnabled         bool            `gorm:"not null;default:true"                         json:"is_enabled"`
 	AutoUpdate        bool            `gorm:"not null;default:false"                        json:"auto_update"`

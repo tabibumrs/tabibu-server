@@ -12,7 +12,7 @@ type Manifest struct {
 		Category    string `toml:"category"`
 		MinTabibu   string `toml:"min_tabibu"`
 		Privileges  struct {
-			Required string `toml:"required"`
+			Required []string `toml:"required"`
 		} `toml:"privileges"`
 		UI struct {
 			HasUI   bool `toml:"has_ui"`

@@ -1460,7 +1460,7 @@ CREATE TABLE "public"."extensions" (
     "description"         text        NOT NULL DEFAULT '',
     "author"              text        NOT NULL DEFAULT '',
     "category"            text        NOT NULL DEFAULT 'other',
-    "required_privilege"  text,
+    "required_privileges" jsonb       NOT NULL DEFAULT '[]',
     "subscribe_events"    jsonb       NOT NULL DEFAULT '[]',
     "status"              text        NOT NULL DEFAULT 'installed',
     "is_enabled"          bool        NOT NULL DEFAULT true,

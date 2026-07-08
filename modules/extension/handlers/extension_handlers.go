@@ -212,27 +212,26 @@ func (h *Handler) ExtToken(c *pine.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "extension not found"})
 	}
 
-	// GET /token is the user-JWT path (app fetching token for a WebView). If the
-	// extension declares a required privilege, the caller must hold it. Super admins
-	// bypass this check. POST is the extension's own API-key startup exchange — no
-	// JWT claims are set on that path, so CurrentUser returns false and we skip.
-	if ext.RequiredPrivilege != nil {
+	// GET /token is the user-JWT path (app fetching token for a WebView). The caller
+	// must hold ALL of the extension's required privileges. Super admins bypass this.
+	// POST is the extension's own API-key startup exchange — CurrentUser returns false
+	// on that path so the check is skipped automatically.
+	if len(ext.RequiredPrivileges) > 0 {
 		if claims, ok := middlewares.CurrentUser(c); ok && !claims.IsSuperAdmin {
-			hasPriv, err := h.rbac.HasPrivilege(c.Context(), claims.RoleID, *ext.RequiredPrivilege)
-			if err != nil {
-				logger.Error(err.Error())
-				return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": "could not check privileges"})
-			}
-			if !hasPriv {
-				return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+			for _, priv := range ext.RequiredPrivileges {
+				hasPriv, err := h.rbac.HasPrivilege(c.Context(), claims.RoleID, priv)
+				if err != nil {
+					logger.Error(err.Error())
+					return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": "could not check privileges"})
+				}
+				if !hasPriv {
+					return c.Status(http.StatusForbidden).JSON(map[string]string{"error": "forbidden"})
+				}
 			}
 		}
 	}
 
-	var privs []string
-	if ext.RequiredPrivilege != nil {
-		privs = []string{*ext.RequiredPrivilege}
-	}
+	privs := ext.RequiredPrivileges
 
 	const ttl = time.Hour
 	signed, err := auth.GenerateExtensionToken(ext.Name, privs, h.jwtSecret, ttl)
