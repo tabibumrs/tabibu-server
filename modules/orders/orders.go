@@ -4,6 +4,7 @@ import (
 	"github.com/BryanMwangi/pine"
 	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/orders/repo"
+	_ "github.com/Nexus-Labs-254/Tabibu-Server/modules/orders/privileges"
 )
 
 type Service = repo.Repository

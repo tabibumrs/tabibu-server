@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/viper"
 )
 
+const CurrentVersion = "1.0.0"
+
 // Config is the single source of truth for all runtime configuration.
 // Non-secret structural settings are read from tabibu.toml; secrets
 // (DB_URL, JWT secret, provider credentials) are always read from env vars
@@ -24,7 +26,9 @@ type Config struct {
 	Offline       OfflineConfig
 	Notifications NotificationsConfig
 	Auth          AuthConfig
-	APIKeys       []APIKeyEntry `mapstructure:"api_keys"`
+	APIKeys       []APIKeyEntry   `mapstructure:"api_keys"`
+	Extension     ExtensionConfig `mapstructure:"extensions"`
+	Version       string          `mapstructure:"version"`
 }
 
 type APIKeyEntry struct {
@@ -37,6 +41,7 @@ type ServerConfig struct {
 	Port          string `mapstructure:"port"`
 	LogLocation   string `mapstructure:"log_location"`
 	AllowedOrigin string `mapstructure:"allowed_origin"`
+	Dev           bool   `mapstructure:"-"` // set from the --dev CLI flag, never from the config file
 }
 
 type DBConfig struct {
@@ -103,6 +108,14 @@ type NotificationsConfig struct {
 	EscalationInterval  time.Duration `mapstructure:"-"`
 	ThresholdHours      int           `mapstructure:"escalation_threshold_hours"`
 	IntervalHours       int           `mapstructure:"escalation_interval_hours"`
+}
+
+type ExtensionConfig struct {
+	DataDir           string   `mapstructure:"data_dir"`
+	RegistryURL       string   `mapstructure:"registry_url"`
+	RegistryPublicKey string   `mapstructure:"registry_public_key"`
+	AutoUpdate        bool     `mapstructure:"auto_update"`
+	DevPaths          []string `mapstructure:"dev_paths"`
 }
 
 // Load reads configuration from the TOML config file (cfgFile, or auto-
@@ -181,6 +194,8 @@ func Load(cfgFile string, dev bool) *Config {
 		"offline.retry_interval_seconds":           "OFFLINE_RETRY_INTERVAL",
 		"notifications.escalation_threshold_hours": "NOTIFICATIONS_ESCALATION_THRESHOLD_HOURS",
 		"notifications.escalation_interval_hours":  "NOTIFICATIONS_ESCALATION_INTERVAL_HOURS",
+		"extensions.registry_url":                  "REGISTRY_URL",
+		"extensions.registry_public_key":           "REGISTRY_PUBLIC_KEY",
 	})
 
 	// ── Defaults ─────────────────────────────────────────────────────────────
@@ -199,7 +214,7 @@ func Load(cfgFile string, dev bool) *Config {
 	v.SetDefault("storage.region", "")
 	v.SetDefault("storage.max_upload_bytes", 1024*1024*10)
 	v.SetDefault("broker.provider", "sqlite")
-	v.SetDefault("broker.url", "amqp://guest:guest@localhost:5672/")
+	v.SetDefault("broker.url", "")
 	v.SetDefault("broker.max_retries", 5)
 	v.SetDefault("email.provider", "")
 	v.SetDefault("email.ses_region", "")
@@ -209,18 +224,23 @@ func Load(cfgFile string, dev bool) *Config {
 	v.SetDefault("offline.retry_interval_seconds", 60)
 	v.SetDefault("notifications.escalation_threshold_hours", 12)
 	v.SetDefault("notifications.escalation_interval_hours", 1)
+	v.SetDefault("extensions.data_dir", "./data/extensions")
+	v.SetDefault("extensions.registry_url", "https://extensions.tabibu.dev") // TODO: update to production registry URL
+	v.SetDefault("extensions.auto_update", false)
 
 	// ── Unmarshal ─────────────────────────────────────────────────────────────
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {
 		panic("config: failed to unmarshal: " + err.Error())
 	}
+	cfg.Server.Dev = dev
 
 	// Convert integer hour/second fields to time.Duration
 	cfg.Auth.TokenTTL = time.Duration(cfg.Auth.TokenTTLHours) * time.Hour
 	cfg.Offline.RetryInterval = time.Duration(cfg.Offline.RetrySeconds) * time.Second
 	cfg.Notifications.EscalationThreshold = time.Duration(cfg.Notifications.ThresholdHours) * time.Hour
 	cfg.Notifications.EscalationInterval = time.Duration(cfg.Notifications.IntervalHours) * time.Hour
+	cfg.Version = CurrentVersion
 
 	return &cfg
 }

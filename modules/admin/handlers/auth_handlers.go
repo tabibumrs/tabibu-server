@@ -5,12 +5,13 @@ import (
 	"strings"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/logger"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 )
 
 type loginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Username string `json:"username" pine:"required"`
+	Password string `json:"password" pine:"required"`
 }
 
 // Login is the only unauthenticated admin route — it's how a caller gets a
@@ -24,21 +25,23 @@ func (h *Handler) Login(c *pine.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "username and password are required"})
 	}
 
-	user, email, err := h.repo.Authenticate(c.Context(), req.Username, req.Password)
+	user, person, err := h.repo.Authenticate(c.Context(), req.Username, req.Password)
 	if err != nil {
 		return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid credentials"})
 	}
 
-	isSuperAdmin := h.superAdminEmail != "" && strings.EqualFold(email, h.superAdminEmail)
+	isSuperAdmin := h.superAdminEmail != "" && strings.EqualFold(*person.Email, h.superAdminEmail)
 
 	claims := auth.Claims{
 		UserID:       user.ID,
 		RoleID:       user.RoleID,
-		Email:        email,
+		DepartmentID: user.DepartmentID,
+		Email:        *person.Email,
 		IsSuperAdmin: isSuperAdmin,
 	}
 	token, err := auth.GenerateToken(claims, h.jwtSecret, h.tokenTTL)
 	if err != nil {
+		logger.Error(err.Error())
 		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
 	}
 
@@ -49,45 +52,23 @@ func (h *Handler) Login(c *pine.Ctx) error {
 	if !isSuperAdmin {
 		fetched, err := h.repo.GetRolePrivileges(c.Context(), user.RoleID)
 		if err != nil {
+			logger.Error(err.Error())
 			return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
 		}
 		if fetched != nil {
 			privileges = fetched
 		}
 	}
-
-	// The token is never returned in the response body — only as this
-	// HttpOnly cookie. Returning it in JSON as well would defeat the point of
-	// HttpOnly: a cookie's HttpOnly flag only stops JS from reading it via
-	// document.cookie *after* it's stored, it does nothing to protect a copy
-	// sitting in the body of the very response that set it. Any XSS able to
-	// read a fetch/axios response would get the token regardless of the
-	// cookie's flags.
-	//
-	// Web clients never need the raw value at all — the browser attaches the
-	// cookie automatically (Authenticate falls back to it when there's no
-	// Authorization header), and JS can't read Set-Cookie either way (it's a
-	// forbidden response header by spec). Mobile clients have no equivalent
-	// cookie jar, so they extract the token from this same Set-Cookie header
-	// instead (RN's networking layer, unlike a browser, exposes it) and send
-	// it explicitly as a Bearer header on subsequent requests.
-	//
-	// NOTE: a credentialed cross-origin cookie requires AllowedOrigins to be
-	// the frontend's exact origin, not "*" — the CORS spec forbids combining
-	// a wildcard origin with Access-Control-Allow-Credentials. Set ALLOWED_URL
-	// accordingly wherever the web frontend doesn't share the backend's origin.
-	c.SetCookie(pine.Cookie{
-		Name:     auth.CookieName,
-		Value:    token,
-		Path:     "/",
-		MaxAge:   int(h.tokenTTL.Seconds()),
-		Secure:   true,
-		HttpOnly: true,
-		SameSite: pine.SameSiteNone,
-	})
-
+	user.PasswordHash = "" // don't return the hash to the client
+	// token is included in the response body so cross-origin clients (e.g.
+	// app.tabibu.org calling nairobihospital.com) can store and send it via
+	// Authorization: Bearer instead of relying on the HttpOnly cookie, which
+	// browsers block for cross-origin requests. Same-origin clients may use
+	// either the cookie or the token field — the auth middleware accepts both.
 	return c.JSON(map[string]any{
-		"role_id":        user.RoleID,
+		"token":          token,
+		"user":           user,
+		"person":         person,
 		"is_super_admin": isSuperAdmin,
 		"privileges":     privileges,
 	})

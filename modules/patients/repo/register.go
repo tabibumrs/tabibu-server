@@ -7,11 +7,12 @@ import (
 
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/models"
 	personsmodels "github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/models"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
-func (r *Repo) Register(ctx context.Context, req models.RegisterRequest) (models.Patient, error) {
+func (r *Repo) Register(ctx context.Context, claims auth.Claims, req models.RegisterRequest) (models.Patient, error) {
 	id := uuid.New().String()
 
 	var birthdate *time.Time
@@ -21,11 +22,6 @@ func (r *Repo) Register(ctx context.Context, req models.RegisterRequest) (models
 			return models.Patient{}, fmt.Errorf("patients: register: %w", err)
 		}
 		birthdate = &t
-	}
-
-	var bloodGroup *string
-	if req.BloodGroup != "" {
-		bloodGroup = &req.BloodGroup
 	}
 
 	var primaryPhone, altPhone, email *string
@@ -41,8 +37,9 @@ func (r *Repo) Register(ctx context.Context, req models.RegisterRequest) (models
 
 	patient := models.Patient{
 		ID:            id,
-		BloodGroup:    bloodGroup,
+		BloodGroup:    req.BloodGroup,
 		AllergyStatus: req.AllergyStatus,
+		CreatedBy:     &claims.UserID,
 		Person: personsmodels.Person{
 			ID:                 id,
 			GivenName:          req.GivenName,
@@ -55,6 +52,7 @@ func (r *Repo) Register(ctx context.Context, req models.RegisterRequest) (models
 			PrimaryPhone:       primaryPhone,
 			AltPhone:           altPhone,
 			Email:              email,
+			CreatedBy:          &claims.UserID,
 		},
 	}
 

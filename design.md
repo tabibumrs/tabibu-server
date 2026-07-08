@@ -128,13 +128,13 @@ SDKs. The same handler functions can serve both the `/v1/...` (JWT) and
 
 ### Layer responsibilities within a module
 
-| Layer | Holds | Does |
-|---|---|---|
+| Layer         | Holds                                                | Does                                                                        |
+| ------------- | ---------------------------------------------------- | --------------------------------------------------------------------------- |
 | `<domain>.go` | embeds `repo.Repository`; holds `*messaging.Manager` | Wires dependencies, exposes `Service()`, registers routes and subscriptions |
-| `handlers/` | `repo.Repository` + `*messaging.Manager` | HTTP in/out, calls repo for data, calls messaging to publish |
-| `repo/` | `*db.DB` | SQL only — no HTTP, no broker |
-| `messaging/` | `broker.Broker`, `notify.*Sender` | Publish + subscribe logic, topic constants, event types |
-| `models/` | — | Pure domain types; no imports from other layers |
+| `handlers/`   | `repo.Repository` + `*messaging.Manager`             | HTTP in/out, calls repo for data, calls messaging to publish                |
+| `repo/`       | `*db.DB`                                             | SQL only — no HTTP, no broker                                               |
+| `messaging/`  | `broker.Broker`, `notify.*Sender`                    | Publish + subscribe logic, topic constants, event types                     |
+| `models/`     | —                                                    | Pure domain types; no imports from other layers                             |
 
 ---
 
@@ -199,11 +199,11 @@ billingMod  := billing.NewWithPatients(deps, patientsMod.Service())
 
 Each module that publishes or subscribes owns a `messaging/` sub-package with exactly three files:
 
-| File | Contains |
-|---|---|
-| `constants.go` | Topic name constants and consumer group name constants |
-| `events.go` | Event payload structs (serialised as JSON by the broker) |
-| `messaging.go` | `Manager` struct — `Publish*` methods and `Subscribe` |
+| File           | Contains                                                 |
+| -------------- | -------------------------------------------------------- |
+| `constants.go` | Topic name constants and consumer group name constants   |
+| `events.go`    | Event payload structs (serialised as JSON by the broker) |
+| `messaging.go` | `Manager` struct — `Publish*` methods and `Subscribe`    |
 
 ### Topic naming
 
@@ -277,11 +277,11 @@ pkg/storage/storage.go     → storage.ObjectStore
 
 ### Broker providers
 
-| Provider | `BROKER_PROVIDER` | External service | When to use |
-|---|---|---|---|
-| RabbitMQ | `rabbitmq` | Yes — AMQP server | Multi-server; durable message exchange |
-| Kafka | `kafka` | Yes — Kafka cluster | High-throughput; event-stream workloads |
-| SQLite | `sqlite` | No — uses `DB_SQLITE_PATH` | Single-server; no infra overhead |
+| Provider | `BROKER_PROVIDER` | External service           | When to use                             |
+| -------- | ----------------- | -------------------------- | --------------------------------------- |
+| RabbitMQ | `rabbitmq`        | Yes — AMQP server          | Multi-server; durable message exchange  |
+| Kafka    | `kafka`           | Yes — Kafka cluster        | High-throughput; event-stream workloads |
+| SQLite   | `sqlite`          | No — uses `DB_SQLITE_PATH` | Single-server; no infra overhead        |
 
 The SQLite broker uses the same watermill-sqlite bus as the offline queue (`db.DB.SQLite`).
 Each topic is a pair of tables (`watermill_<topic>` + `watermill_offsets_<topic>`). Because
@@ -289,7 +289,8 @@ SQLite is co-located with the process it is never "offline" — the offline wrap
 
 To add a new provider: implement the interface in `pkg/<pkg>/providers/<name>/`, add a case to
 the relevant factory in `cmd/server.go`, and document the new config key in `config/config.go`
-+ `tabibu-example.toml`.
+
+- `tabibu-example.toml`.
 
 ---
 
@@ -331,10 +332,10 @@ the relevant factory in `cmd/server.go`, and document the new config key in `con
 
 ### Route prefixes
 
-| Prefix | Auth | Intended consumers |
-|---|---|---|
-| `/v1/...` | JWT (`Authorization: Bearer`) or HttpOnly cookie (web) | App clients (mobile, web) |
-| `/v1/api/...` | API key (`Authorization: Bearer sk_...`) | Management CLI, future SDKs |
+| Prefix        | Auth                                                   | Intended consumers          |
+| ------------- | ------------------------------------------------------ | --------------------------- |
+| `/v1/...`     | JWT (`Authorization: Bearer`) or HttpOnly cookie (web) | App clients (mobile, web)   |
+| `/v1/api/...` | API key (`Authorization: Bearer sk_...`)               | Management CLI, future SDKs |
 
 `/v1/api/...` routes are registered in `RegisterAPIRoutes(*pine.Group)` — an optional method
 on `module.APIModule` (see §3). The API key middleware sets `IsSuperAdmin: true` in claims, so
@@ -414,20 +415,20 @@ field is always redundant and must not be written.
 
 ## 12. What lives where (quick reference)
 
-| Question | Answer |
-|---|---|
-| Where are domain types? | `modules/<name>/models/` |
-| Where are DB operations? | `modules/<name>/repo/` |
-| Where are GORM models? | On the domain struct in `models/` if it's 1:1 with a table (§7); in `modules/<name>/repo/models.go` (exported) only if the domain type is a cross-table projection |
-| Where are topic strings? | `modules/<name>/messaging/constants.go` in the **publishing** module |
-| Where are event payloads? | `modules/<name>/messaging/events.go` in the **publishing** module |
-| Where are privilege constants? | `modules/<name>/privileges/privileges.go` in the owning module |
-| Where do I add a provider? | `pkg/<pkg>/providers/<name>/` + a case in `cmd/server.go` |
-| Where do I add a config setting? | `config/config.go` (Viper key + default) + `tabibu-example.toml` |
-| Where is the module registered? | `mods` slice in `cmd/server.go` |
-| Where are CLI subcommands? | `cli/<command>.go` — never in `cmd/` |
-| Where is cross-module wiring? | `cmd/server.go` only |
-| Where is the Cobra root? | `cmd/cmd.go` — entry point, no server logic |
+| Question                         | Answer                                                                                                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Where are domain types?          | `modules/<name>/models/`                                                                                                                                           |
+| Where are DB operations?         | `modules/<name>/repo/`                                                                                                                                             |
+| Where are GORM models?           | On the domain struct in `models/` if it's 1:1 with a table (§7); in `modules/<name>/repo/models.go` (exported) only if the domain type is a cross-table projection |
+| Where are topic strings?         | `modules/<name>/messaging/constants.go` in the **publishing** module                                                                                               |
+| Where are event payloads?        | `modules/<name>/messaging/events.go` in the **publishing** module                                                                                                  |
+| Where are privilege constants?   | `modules/<name>/privileges/privileges.go` in the owning module                                                                                                     |
+| Where do I add a provider?       | `pkg/<pkg>/providers/<name>/` + a case in `cmd/server.go`                                                                                                          |
+| Where do I add a config setting? | `config/config.go` (Viper key + default) + `tabibu-example.toml`                                                                                                   |
+| Where is the module registered?  | `mods` slice in `cmd/server.go`                                                                                                                                    |
+| Where are CLI subcommands?       | `cli/<command>.go` — never in `cmd/`                                                                                                                               |
+| Where is cross-module wiring?    | `cmd/server.go` only                                                                                                                                               |
+| Where is the Cobra root?         | `cmd/cmd.go` — entry point, no server logic                                                                                                                        |
 
 ---
 
@@ -437,9 +438,9 @@ field is always redundant and must not be written.
 
 Not all notifications belong in the database. The distinction:
 
-| Kind | Example | How to send |
-|---|---|---|
-| **Transient** | OTP codes, welcome emails, password-reset links | Call `notify.*Sender` directly from the module's messaging manager |
+| Kind           | Example                                                  | How to send                                                                                          |
+| -------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **Transient**  | OTP codes, welcome emails, password-reset links          | Call `notify.*Sender` directly from the module's messaging manager                                   |
 | **Persistent** | Appointment reminders, lab results, prescription updates | Publish `NotificationRequest` on `notifications.send`; the notifications module records + dispatches |
 
 Transient notifications are fire-and-forget: no DB record, no delivery tracking, no
@@ -448,12 +449,12 @@ centre and are tracked per-recipient and per-channel.
 
 ### Schema overview
 
-| Table | Purpose |
-|---|---|
-| `notifications` | Content record — one row per event, shared across recipients |
-| `notification_targets` | Fan-out — one row per recipient (`person_id`) |
-| `notification_deliveries` | One row per channel dispatch attempt (push / email / SMS) |
-| `push_notification_data` | Expo push tokens; one row per logged-in device per person |
+| Table                     | Purpose                                                      |
+| ------------------------- | ------------------------------------------------------------ |
+| `notifications`           | Content record — one row per event, shared across recipients |
+| `notification_targets`    | Fan-out — one row per recipient (`person_id`)                |
+| `notification_deliveries` | One row per channel dispatch attempt (push / email / SMS)    |
+| `push_notification_data`  | Expo push tokens; one row per logged-in device per person    |
 
 `notification_targets` uses `person_id` (not `user_id`) so both patients and staff
 receive notifications without requiring a user account.
@@ -583,14 +584,14 @@ Tabibu is designed to operate in low-connectivity environments. The architecture
 `pkg/offline/` is the offline resilience package. It owns a watermill-sqlite bus (FIFO
 queue backed by the always-present `db.DB.SQLite` connection). The key types are:
 
-| Type | Description |
-|---|---|
-| `offline.Queue` | Shared watermill-sqlite bus; create once in `cmd.go` |
-| `offline.EmailQueue` | Implements `notify.EmailSender`; wraps a real sender |
-| `offline.SMSQueue` | Implements `notify.SMSSender` |
-| `offline.PushQueue` | Implements `notify.PushSender` |
-| `offline.BrokerQueue` | Implements `broker.Broker`; only Publish is queued |
-| `offline.StoreQueue` | Implements `storage.ObjectStore`; only Put is queued |
+| Type                  | Description                                          |
+| --------------------- | ---------------------------------------------------- |
+| `offline.Queue`       | Shared watermill-sqlite bus; create once in `cmd.go` |
+| `offline.EmailQueue`  | Implements `notify.EmailSender`; wraps a real sender |
+| `offline.SMSQueue`    | Implements `notify.SMSSender`                        |
+| `offline.PushQueue`   | Implements `notify.PushSender`                       |
+| `offline.BrokerQueue` | Implements `broker.Broker`; only Publish is queued   |
+| `offline.StoreQueue`  | Implements `storage.ObjectStore`; only Put is queued |
 
 ### Provider initialization pattern
 
@@ -631,14 +632,14 @@ messages that arrived during the outage.
 
 ### SQLite tables created automatically
 
-| Table | Purpose |
-|---|---|
-| `watermill_offline_email` | Queued email payloads |
-| `watermill_offline_sms` | Queued SMS payloads |
-| `watermill_offline_push` | Queued push notification payloads |
-| `watermill_offline_broker` | Queued broker publish payloads |
-| `watermill_offline_storage` | Queued storage upload metadata |
-| `watermill_offline_poison` | Dead-letter: messages that exceeded `OFFLINE_MAX_RETRIES` |
+| Table                       | Purpose                                                   |
+| --------------------------- | --------------------------------------------------------- |
+| `watermill_offline_email`   | Queued email payloads                                     |
+| `watermill_offline_sms`     | Queued SMS payloads                                       |
+| `watermill_offline_push`    | Queued push notification payloads                         |
+| `watermill_offline_broker`  | Queued broker publish payloads                            |
+| `watermill_offline_storage` | Queued storage upload metadata                            |
+| `watermill_offline_poison`  | Dead-letter: messages that exceeded `OFFLINE_MAX_RETRIES` |
 
 ### File buffering for offline storage uploads
 
@@ -650,12 +651,12 @@ router's retry/poison-queue middleware.
 
 ### Relevant env vars
 
-| Var | Default | Description |
-|---|---|---|
-| `DB_SQLITE_PATH` | `./tabibu.db` | Shared file for GORM cache + offline queue |
-| `OFFLINE_STORAGE_DIR` | `./offline-uploads/` | Temp dir for buffered file uploads |
-| `OFFLINE_MAX_RETRIES` | `10` | Attempts before dead-lettering |
-| `OFFLINE_RETRY_INTERVAL` | `60` | Seconds; base of exponential backoff (max 30 min) |
+| Var                      | Default              | Description                                       |
+| ------------------------ | -------------------- | ------------------------------------------------- |
+| `DB_SQLITE_PATH`         | `./tabibu.db`        | Shared file for GORM cache + offline queue        |
+| `OFFLINE_STORAGE_DIR`    | `./offline-uploads/` | Temp dir for buffered file uploads                |
+| `OFFLINE_MAX_RETRIES`    | `10`                 | Attempts before dead-lettering                    |
+| `OFFLINE_RETRY_INTERVAL` | `60`                 | Seconds; base of exponential backoff (max 30 min) |
 
 ---
 
@@ -740,10 +741,10 @@ Template data is `escalationEmailData{Notifications []escalationItem}`.
 
 ### Configuration
 
-| Env var | Default | Description |
-|---|---|---|
-| `NOTIFICATIONS_ESCALATION_THRESHOLD_HOURS` | `12` | Hours unread before escalating |
-| `NOTIFICATIONS_ESCALATION_INTERVAL_HOURS` | `1` | Hours between cron checks |
+| Env var                                    | Default | Description                    |
+| ------------------------------------------ | ------- | ------------------------------ |
+| `NOTIFICATIONS_ESCALATION_THRESHOLD_HOURS` | `12`    | Hours unread before escalating |
+| `NOTIFICATIONS_ESCALATION_INTERVAL_HOURS`  | `1`     | Hours between cron checks      |
 
 Both have in-code defaults in `notifications.Config.withDefaults()` — zero-value Config
 is valid and uses the documented defaults.
@@ -758,7 +759,7 @@ is valid and uses the documented defaults.
   checked live, no caching — a grant/revoke takes effect on the very next request).
 - **"Which specific rows are visible?"** — `restricted_resources` +
   `resource_access_grants`, generic across every table via `(resource_table,
-  resource_id)`. These two tables are completely separate from `roles`/`role_privileges`
+resource_id)`. These two tables are completely separate from `roles`/`role_privileges`
   and were added without touching that schema at all.
 
 Both questions are answered by `pkg/rbac.Checker`, which holds zero SQL — it composes a
@@ -795,7 +796,7 @@ bypass.
 
 ### Token delivery — cookie for web, body for mobile
 
-`POST /v1/admin/login` delivers the token two ways simultaneously, because the two
+`POST /v1/account/login` delivers the token two ways simultaneously, because the two
 client types have no shared transport:
 
 - **Body** (`{"token": "...", ...}`) — every client gets this. Mobile (no cookie jar in
@@ -809,7 +810,7 @@ client types have no shared transport:
 signal) and falls back to the cookie only if that header is absent (web's signal) — so
 the same middleware serves both transports with no per-client branching.
 
-`POST /v1/admin/logout` clears the cookie (`c.DeleteCookie`). It's ungated and
+`POST /v1/account/logout` clears the cookie (`c.DeleteCookie`). It's ungated and
 idempotent — clearing a cookie that may not exist is harmless, and JWTs are stateless
 (no server-side session/blacklist), so there's nothing else for logout to invalidate.
 
@@ -871,11 +872,11 @@ logging in immediately grants super_admin with no further setup.
 
 ### Configuration
 
-| Env var | Default | Description |
-|---|---|---|
-| `AUTH_JWT_SECRET` | insecure dev value | Signs/verifies JWTs — always override outside dev |
-| `AUTH_TOKEN_TTL_HOURS` | `24` | JWT lifetime |
-| `AUTH_SUPER_ADMIN_EMAIL` | *(required)* | Compared at login, never stored |
+| Env var                  | Default            | Description                                       |
+| ------------------------ | ------------------ | ------------------------------------------------- |
+| `AUTH_JWT_SECRET`        | insecure dev value | Signs/verifies JWTs — always override outside dev |
+| `AUTH_TOKEN_TTL_HOURS`   | `24`               | JWT lifetime                                      |
+| `AUTH_SUPER_ADMIN_EMAIL` | _(required)_       | Compared at login, never stored                   |
 
 ---
 
@@ -888,6 +889,7 @@ provider API keys) stay in environment variables and are never written to the fi
 reads both and merges them: **env vars always override the file**.
 
 Resolution order (first match wins):
+
 1. `--config <path>` CLI flag
 2. `./tabibu.toml` (same directory as the binary)
 3. `/etc/tabibu/tabibu.toml` (system install)
@@ -917,13 +919,13 @@ module logic lives in `cmd/cmd.go`. The server start logic lives in `cmd/server.
 import of `cmd/` — the dependency runs one way (`cmd → cli`). Each file exports a single
 `XxxCmd(...) *cobra.Command` constructor:
 
-| File | Commands |
-|---|---|
-| `cli/server.go` | `tabibu server start`, `tabibu server status` |
-| `cli/config.go` | `tabibu config init`, `get`, `set`, `validate`, `init-cli` |
-| `cli/apikey.go` | `tabibu api-key create`, `list`, `revoke` |
-| `cli/privilege.go` | `tabibu privilege grant`, `revoke`, `list` |
-| `cli/resource.go` | `tabibu resource restrict`, `unrestrict`, `grant-access`, `revoke-access` |
+| File               | Commands                                                                  |
+| ------------------ | ------------------------------------------------------------------------- |
+| `cli/server.go`    | `tabibu server start`, `tabibu server status`                             |
+| `cli/config.go`    | `tabibu config init`, `get`, `set`, `validate`, `init-cli`                |
+| `cli/apikey.go`    | `tabibu api-key create`, `list`, `revoke`                                 |
+| `cli/privilege.go` | `tabibu privilege grant`, `revoke`, `list`                                |
+| `cli/resource.go`  | `tabibu resource restrict`, `unrestrict`, `grant-access`, `revoke-access` |
 
 ### Local vs remote mode
 
@@ -971,3 +973,291 @@ changes on disk, Viper re-reads it. Settings that don't require a connection res
 (`api_keys`, `super_admin_email`, `allowed_origin`, notification thresholds) take effect
 on the next request. Settings that do require reconnection (broker URL, DB URL, storage
 credentials) log a warning that a server restart is needed.
+
+---
+
+## 19. Audit fields (`created_by`, `updated_by`, and similar)
+
+Every actor that reaches a handler — whether an end user via JWT or the management CLI
+via API key — has a valid `UserID` in their claims:
+
+- **JWT path** (`middlewares.Authenticate`): `claims.UserID` is the authenticated user's
+  UUID, parsed from the token.
+- **API-key path** (`middlewares.AuthenticateAPIKey`): `claims.UserID` is
+  `00000000-0000-0000-0000-000000000000` (the `__system__` sentinel created during
+  bootstrap).
+
+Because both paths guarantee a non-empty UUID, handlers must always extract the actor and
+pass it to every repo method that writes an audit field. The pattern is identical
+regardless of the auth method used.
+
+### Handler side
+
+```go
+claims, _ := middlewares.CurrentUser(c)
+
+result, err := h.repo.CreateSomething(c.Context(), claims.UserID, ...)
+```
+
+### Repo side
+
+Accept the actor ID as an explicit parameter — never read it from context:
+
+```go
+func (r *Repo) CreateSomething(ctx context.Context, actorID string, ...) (models.Something, error) {
+    row := models.Something{
+        // ...
+        CreatedBy: actorID,
+    }
+    if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
+        return models.Something{}, fmt.Errorf("<module>: create something: %w", err)
+    }
+    return row, nil
+}
+```
+
+### Covered audit columns
+
+Apply this pattern to every column that records who performed a write:
+
+| Column          | Set on                            |
+| --------------- | --------------------------------- |
+| `created_by`    | INSERT                            |
+| `updated_by`    | UPDATE                            |
+| `voided_by`     | soft-delete (set `voided = true`) |
+| `admitted_by`   | admission events                  |
+| `dispensed_by`  | pharmacy dispense                 |
+| `collected_by`  | lab sample collection             |
+| `performed_by`  | procedure / lab result recording  |
+| `fabricated_by` | prosthetics / device fabrication  |
+
+The column type is `uuid` referencing `users.id`. Pass `claims.UserID` (a `string`)
+directly — GORM handles the cast via the `type:uuid` tag on the model field.
+
+### Rule summary
+
+- **Always** call `middlewares.CurrentUser(c)` in the handler and forward `claims.UserID`
+  to any repo method that writes one of the above columns.
+- **Never** hardcode `"00000000-0000-0000-0000-000000000000"` in a handler or repo — if
+  the request came from the CLI the claims already carry that UUID automatically.
+- **Never** make `actorID` optional or default to an empty string — a missing actor is a
+  bug, not a valid state.
+
+---
+
+## 20. Extension System
+
+Tabibu extensions are **separate OS processes** managed by the Extension Runtime
+(`pkg/extension/`). Each extension is a standalone binary that communicates with the
+host server over its own **stdio JSON-RPC channel** (NDJSON — one JSON object per line).
+This process-isolation model means a crashing extension never takes down the main server.
+
+### Package layout
+
+```
+pkg/extension/
+  runtime.go     ExtensionRuntime interface + Runtime concrete type (the top-level entry point)
+  supervisor.go  Process lifecycle — spawn, watch, restart, graceful stop
+  manager.go     Install / update extensions from registry or local .tabibu packages
+  proxy.go       ServiceProxy — routes service_req messages to domain dispatchers
+  services/
+    patients.go  PatientsDispatcher — patients domain calls available to extensions
+  registry.go    CapabilityRegistry — tracks actions + events contributed by each extension
+  manifest.go    Manifest struct — mirrors manifest.toml inside a .tabibu package
+  message.go     Message type constants + all payload structs
+  ipc.go         Stdio conn abstraction (read/write NDJSON lines)
+
+modules/extension/
+  extension.go          Module entry + route registration
+  repo/                 Repository interface + GORM implementation (extension DB rows)
+  handlers/
+    extension_handlers.go  CRUD + token endpoint (ExtToken)
+    capability_handlers.go GetCapabilities / InvokeAction
+    proxy_handlers.go      ProxyUI (reverse-proxy to extension HTTP server) + LogsWS
+  privileges/           ViewExtensions / ManageExtensions privilege constants
+  cron/                 AutoUpdateJob (runs every 6 h when RegistryURL is configured)
+```
+
+### Manifest format (`manifest.toml`)
+
+Every extension ships a `manifest.toml` describing itself:
+
+```toml
+[extension]
+name        = "mpesa-payments"
+version     = "1.0.0"
+description = "M-Pesa payment integration"
+category    = "billing"
+min_tabibu  = "0.1.0"
+
+[extension.privileges]
+required = "billing:read"      # privilege the calling user must hold to get an extension JWT
+
+[extension.ui]
+has_ui   = true
+dev_port = 5174               # Vite dev server port (dev mode only)
+
+[extension.events]
+subscribe = ["patients.registered", "orders.completed"]
+
+[runtime]
+binary           = "mpesa-payments"
+stop_grace_period = 30        # seconds; default 30
+
+[contributes.actions]
+[[contributes.actions]]
+id      = "mpesa.initiate"
+label   = "Pay via M-Pesa"
+context = "billing"
+
+[contributes.events]
+[[contributes.events]]
+subscribe = "patients.registered"
+```
+
+The `privileges.required` field controls who can receive an extension JWT via
+`GET /v1/admin/extensions/:name/token`. If absent, any authenticated user may fetch
+a token. If set, the caller must hold that privilege (or be super admin).
+
+### stdio JSON-RPC protocol
+
+Messages are sent on the child process's stdin (Runtime → Extension) and read from its
+stdout (Extension → Runtime). Each message is a single JSON line terminated by `\n`.
+
+#### Runtime → Extension message types
+
+| `type`          | Payload struct          | Description                                                      |
+| --------------- | ----------------------- | ---------------------------------------------------------------- |
+| `event`         | `EventPayload`          | A broker event the extension subscribed to in its manifest       |
+| `action_invoke` | `ActionInvokePayload`   | A user triggered one of the extension's contributed actions      |
+| `config_update` | `ConfigUpdatePayload`   | Admin updated the extension's config via `PUT /config`           |
+| `shutdown`      | `ShutdownPayload`       | Graceful stop — drain within `grace_seconds`, then send drain_done |
+
+#### Extension → Runtime message types
+
+| `type`        | Payload struct         | Description                                                    |
+| ------------- | ---------------------- | -------------------------------------------------------------- |
+| `service_req` | `ServiceReqPayload`    | Extension requests a Tabibu domain service call                |
+| `service_res` | `ServiceResPayload`    | (not sent by extension — this is the runtime's reply)          |
+| `action_res`  | `ActionResPayload`     | Extension's result for an `action_invoke`                      |
+| `heartbeat`   | `HeartbeatPayload`     | Sent by extension periodically; first heartbeat triggers cap registration |
+| `drain_done`  | —                      | Extension has drained its work and is ready to exit            |
+
+Messages carry an `id` field for correlating `service_req` ↔ `service_res` and
+`action_invoke` ↔ `action_res`. Fire-and-forget messages (events, heartbeats) omit `id`.
+
+### Service proxy
+
+`pkg/extension/proxy.go` holds a `ServiceProxy` that routes `service_req` messages to
+domain-specific dispatchers in `pkg/extension/services/`:
+
+```go
+// proxy.go
+type ServiceProxy struct {
+    patients *services.PatientsDispatcher
+}
+
+func (p *ServiceProxy) Dispatch(ctx, req ServiceReqPayload) (json.RawMessage, error) {
+    switch req.Service {
+    case "patients":
+        return p.patients.Dispatch(ctx, req.Method, req.Payload)
+    default:
+        return nil, fmt.Errorf("service %q not yet implemented", req.Service)
+    }
+}
+```
+
+Each dispatcher in `services/` translates a `(method, payload)` pair into a concrete
+domain service call. To add a new domain (e.g. `billing`):
+
+1. Create `pkg/extension/services/billing.go` with a `BillingDispatcher`.
+2. Add a `billing *services.BillingDispatcher` field to `ServiceProxy`.
+3. Wire it in `NewServiceProxy(...)` by injecting the `billing.Service` interface.
+4. Add a `case "billing":` in `Dispatch`.
+5. Wire the service into `pkgextension.Deps` in `cmd/server.go`.
+
+**Rule:** dispatchers call the domain service interface — never directly call a repo.
+The service interface is the boundary. Extensions get the same access as any internal
+caller; privilege enforcement for what they can do comes from the required_privilege on
+the extension's DB row, not from separate ACL checks inside the dispatcher.
+
+### Capability registry
+
+`pkg/extension/registry.go` tracks all actions and events contributed by running
+extensions. It is populated by `onFirstHeartbeat` when an extension sends its first
+heartbeat after startup.
+
+`GetCapabilities(ctx, privileges)` returns the RBAC-filtered subset of capabilities the
+caller is allowed to see: if an extension declares `required_privilege = "billing:read"`,
+only callers who hold that privilege see its contributed actions.
+
+`InvokeAction(ctx, actionID, input, sup)` routes an action invocation to the owning
+extension's stdin via `MsgActionInvoke` and waits for the `MsgActionRes` response.
+
+### Route structure and auth gates
+
+```
+GET  /v1/capabilities                    auth: JWT (any authenticated user)
+POST /v1/actions/:id                     auth: JWT (any authenticated user)
+GET  /v1/admin/extensions/:name/token    auth: JWT (any authenticated user); ExtToken checks RequiredPrivilege internally
+GET  /v1/admin/extensions                auth: JWT + ViewExtensions privilege
+GET  /v1/admin/extensions/:name          auth: JWT + ViewExtensions privilege
+POST /v1/admin/extensions                auth: JWT + ManageExtensions privilege
+PUT  /v1/admin/extensions/:name/config   auth: JWT + ManageExtensions privilege
+PUT  /v1/admin/extensions/:name/enabled  auth: JWT + ManageExtensions privilege
+POST /v1/admin/extensions/:name/reload   auth: JWT + ManageExtensions privilege
+POST /v1/admin/extensions/:name/update   auth: JWT + ManageExtensions privilege
+DELETE /v1/admin/extensions/:name        auth: JWT + ManageExtensions privilege
+GET  /v1/admin/extensions/:name/logs/ws  auth: JWT + ManageExtensions privilege
+POST /v1/admin/extensions/:name/token    auth: extension API key (startup token exchange)
+GET  /v1/ui/:name/*                      auth: extension JWT (validated inline by ProxyUI)
+```
+
+The `GET /token` (user JWT) and `POST /token` (extension API key) share the same
+`ExtToken` handler but sit in different middleware groups. `ExtToken` distinguishes the
+two via `middlewares.CurrentUser`: JWT callers get a claims struct (so privilege is
+checked); API-key callers do not (check is skipped — the key itself is the gate).
+
+### Dev mode (`--dev` flag)
+
+`config.Server.Dev bool` is set by the `--dev` CLI flag (not from the file — it uses
+`mapstructure:"-"`). It propagates through `module.Deps.Dev` to every module that needs
+it. Currently used by:
+
+- `modules/admin/handlers` — sets `Secure: false, SameSite: SameSiteNone` on the auth
+  cookie so the cookie works over HTTP on localhost.
+- `modules/extension/extension.go` — `Config.DevPaths` triggers dev mode (local
+  extension directories started as ephemeral processes, not persisted to DB).
+
+Dev extensions from `DevPaths` are started before DB-registered extensions in `StartAll`
+and are never written to the DB. Capabilities from dev extensions are registered
+identically to installed ones.
+
+### Extension JWT (token flow)
+
+1. **User requests token**: `GET /v1/admin/extensions/:name/token` (user JWT auth).
+   `ExtToken` fetches the extension from DB, checks the caller's `RequiredPrivilege`,
+   then calls `auth.GenerateExtensionToken(name, privs, secret, 1h)`.
+   Response: `{ token, expires_in, token_type }`.
+
+2. **Extension startup exchange**: `POST /v1/admin/extensions/:name/token` (extension
+   API key auth). No privilege check — the key is the gate. Used by the extension binary
+   at startup to get a JWT it can use when calling back to Tabibu's HTTP API.
+
+3. **UI reverse proxy**: `GET /v1/ui/:name/*` validates the extension JWT inline in
+   `ProxyUI` (via `auth.ParseExtensionToken`) and forward-proxies to the extension's
+   HTTP server on localhost. No additional middleware — the handler is the gate.
+
+### tabibu-ext-sdk
+
+`Backend/tabibu-ext-sdk/` is the Go SDK for extension authors. It provides:
+
+- Typed client for calling the Extension Runtime's service proxy (`patients.go`)
+- Message-loop scaffolding to handle the stdio protocol
+- `PatientPerson` struct aligned to the server's `persons.models.Person` JSON output
+
+Extension authors import this SDK and implement a `main()` that starts the message loop.
+The SDK handles heartbeats, service request plumbing, and action dispatch boilerplate.
+
+When the server-side `persons.models.Person` struct gains new fields, `sdk/patients.go`
+must be updated to match — it is a client-side mirror of the server's JSON output.

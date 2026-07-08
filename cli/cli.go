@@ -11,8 +11,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
+	"github.com/mattn/go-isatty"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
 )
@@ -49,15 +51,6 @@ func LoadCLIConfig() (CLIConfig, error) {
 	return cfg, toml.Unmarshal(data, &cfg)
 }
 
-// WriteCLIConfig persists the CLI config to ~/.tabibu-cli.toml (mode 600).
-func WriteCLIConfig(cfg CLIConfig) error {
-	data, err := toml.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(cliConfigPath(), data, 0600)
-}
-
 // DefaultCLITOML returns the starter content for `tabibu config init-cli`.
 func DefaultCLITOML() string {
 	return `# ~/.tabibu-cli.toml — Tabibu CLI connection config
@@ -82,7 +75,7 @@ type APIClient struct {
 	APIKey  string
 }
 
-func (c *APIClient) Do(method, path string, body interface{}) (*http.Response, error) {
+func (c *APIClient) Do(method, path string, body any) (*http.Response, error) {
 	var buf *bytes.Buffer
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -106,35 +99,64 @@ func (c *APIClient) Do(method, path string, body interface{}) (*http.Response, e
 		return nil, fmt.Errorf("cli: build request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+
+	stopSpinner := startSpinner()
 	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Do(req)
+	stopSpinner()
+
 	if err != nil {
 		return nil, fmt.Errorf("cli: request %s %s: %w", method, path, err)
 	}
 	return resp, nil
 }
 
-// ResolveRemoteClient reads --server / --api-key from the command's root
-// persistent flags and builds an APIClient for the target server.
-// fallbackURL is used when no --server flag is provided (e.g. local status
-// checks). Pass no fallback to require --server explicitly.
+// startSpinner starts a Braille spinner on stderr and returns a stop function.
+// The stop function blocks until the spinner goroutine has cleared the line.
+// No-ops when stderr is not a TTY (e.g. piped output, CI).
+func startSpinner() func() {
+	if !isatty.IsTerminal(os.Stderr.Fd()) {
+		return func() {}
+	}
+	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		t := time.NewTicker(80 * time.Millisecond)
+		defer t.Stop()
+		i := 0
+		for {
+			select {
+			case <-done:
+				fmt.Fprint(os.Stderr, "\r\033[K")
+				return
+			case <-t.C:
+				fmt.Fprintf(os.Stderr, "\r%s", frames[i%len(frames)])
+				i++
+			}
+		}
+	})
+	return func() {
+		close(done)
+		wg.Wait()
+	}
+}
+
+// ResolveRemoteClient builds an APIClient for the target server using, in order:
+//  1. --server / --api-key flags (flag value can be a URL or a named server from ~/.tabibu-cli.toml)
+//  2. The default server entry in ~/.tabibu-cli.toml
+//  3. The optional fallbackURL (e.g. http://localhost:8080 for local-only commands)
+//
+// An error is returned only if none of the above resolves to a usable URL.
 func ResolveRemoteClient(cmd *cobra.Command, fallbackURL ...string) (*APIClient, error) {
 	root := cmd.Root()
 	serverFlag, _ := root.PersistentFlags().GetString("server")
 	apiKeyFlag, _ := root.PersistentFlags().GetString("api-key")
 
-	defaultURL := "http://localhost:8080"
-	if len(fallbackURL) > 0 && fallbackURL[0] != "" {
-		defaultURL = fallbackURL[0]
-	}
-
-	if serverFlag == "" && apiKeyFlag == "" && len(fallbackURL) == 0 {
-		return nil, fmt.Errorf("remote mode requires --server and --api-key")
-	}
-
 	url := serverFlag
 	key := apiKeyFlag
 
+	// --server is a named entry, not a URL — look it up in the CLI config.
 	if url != "" && !IsURL(url) {
 		cliCfg, err := LoadCLIConfig()
 		if err != nil {
@@ -150,15 +172,61 @@ func ResolveRemoteClient(cmd *cobra.Command, fallbackURL ...string) (*APIClient,
 		}
 	}
 
+	// No --server flag — try the default entry in ~/.tabibu-cli.toml.
 	if url == "" {
-		url = defaultURL
+		cliCfg, err := LoadCLIConfig()
+		if err != nil {
+			return nil, fmt.Errorf("resolve server: read ~/.tabibu-cli.toml: %w", err)
+		}
+		if cliCfg.Default != "" {
+			if s, ok := cliCfg.Servers[cliCfg.Default]; ok {
+				url = s.URL
+				if key == "" {
+					key = s.APIKey
+				}
+			}
+		}
 	}
+
+	// Still no URL — use the caller-supplied fallback if any.
+	if url == "" && len(fallbackURL) > 0 && fallbackURL[0] != "" {
+		url = fallbackURL[0]
+	}
+
+	if url == "" {
+		return nil, fmt.Errorf("no server configured — run `tabibu config init-cli` and set a default server, or pass --server and --api-key")
+	}
+
 	return &APIClient{BaseURL: url, APIKey: key}, nil
 }
 
 // IsURL returns true if s begins with http or https.
 func IsURL(s string) bool {
 	return len(s) >= 7 && (s[:7] == "http://" || (len(s) >= 8 && s[:8] == "https://"))
+}
+
+// PrintJSON writes the response body to cmd's stdout on success, or returns
+// an error extracted from the JSON {"error": "..."} body on failure.
+// Use this for CLI commands that need to display the returned resource.
+func PrintJSON(cmd *cobra.Command, resp *http.Response) error {
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 400 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(body, &e)
+		if e.Error != "" {
+			return fmt.Errorf("request failed (%d): %s", resp.StatusCode, e.Error)
+		}
+		return fmt.Errorf("request failed (%d)", resp.StatusCode)
+	}
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, body, "", "  "); err != nil {
+		fmt.Fprintln(cmd.OutOrStdout(), string(body))
+		return nil
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), buf.String())
+	return nil
 }
 
 // CheckResponse prints a success line or returns an error from a JSON body.

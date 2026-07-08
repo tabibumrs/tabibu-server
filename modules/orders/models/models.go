@@ -1,51 +1,55 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+)
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
 // DB table with no transformation needed (§13 of design.md).
 
 type Order struct {
-	ID                    int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	OrderableID           *int64     `json:"orderable_id,omitempty" gorm:"column:orderable_id"`
-	ConceptID             int        `json:"concept_id" gorm:"column:concept_id"`
-	DepartmentID          int64      `json:"department_id" gorm:"column:department_id"`
-	PatientID             string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	EncounterID           int64      `json:"encounter_id" gorm:"column:encounter_id"`
-	OrderGroupID          *int64     `json:"order_group_id,omitempty" gorm:"column:order_group_id"`
-	OrdererStaffID        string     `json:"orderer_staff_id" gorm:"column:orderer_staff_id;type:uuid"`
-	OrderNumber           *string    `json:"order_number,omitempty" gorm:"column:order_number"`
-	CareSetting           string     `json:"care_setting" gorm:"column:care_setting"`
-	Priority              string     `json:"priority" gorm:"column:priority"`
-	Status                string     `json:"status" gorm:"column:status"`
-	PaymentStatus         string     `json:"payment_status" gorm:"column:payment_status"`
-	UnitPrice             *float64   `json:"unit_price,omitempty" gorm:"column:unit_price"`
-	Instructions          *string    `json:"instructions,omitempty" gorm:"column:instructions"`
-	OrderReasonConceptID  *int       `json:"order_reason_concept_id,omitempty" gorm:"column:order_reason_concept_id"`
-	FulfillingEncounterID *int64     `json:"fulfilling_encounter_id,omitempty" gorm:"column:fulfilling_encounter_id"`
-	FulfilledBy           *string    `json:"fulfilled_by,omitempty" gorm:"column:fulfilled_by;type:uuid"`
-	DateActivated         time.Time  `json:"date_activated" gorm:"column:date_activated;autoCreateTime"`
-	ScheduledDate         *time.Time `json:"scheduled_date,omitempty" gorm:"column:scheduled_date"`
-	DateFulfilled         *time.Time `json:"date_fulfilled,omitempty" gorm:"column:date_fulfilled"`
-	DateStopped           *time.Time `json:"date_stopped,omitempty" gorm:"column:date_stopped"`
-	PreviousOrderID       *int64     `json:"previous_order_id,omitempty" gorm:"column:previous_order_id"`
-	CreatedAt             time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	Voided                bool       `json:"voided" gorm:"column:voided"`
+	ID                    int64                `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	OrderableID           *int64               `json:"orderable_id,omitempty" gorm:"column:orderable_id"`
+	ConceptID             int                  `json:"concept_id" gorm:"column:concept_id"`
+	DepartmentID          int64                `json:"department_id" gorm:"column:department_id"`
+	PatientID             string               `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	EncounterID           int64                `json:"encounter_id" gorm:"column:encounter_id"`
+	OrderGroupID          *int64               `json:"order_group_id,omitempty" gorm:"column:order_group_id"`
+	OrdererStaffID        string               `json:"orderer_staff_id" gorm:"column:orderer_staff_id;type:uuid"`
+	OrderNumber           *string              `json:"order_number,omitempty" gorm:"column:order_number"`
+	CareSetting           enums.CareSetting    `json:"care_setting" gorm:"column:care_setting"`
+	Priority              enums.TriagePriority `json:"priority" gorm:"column:priority"`
+	Status                enums.OrderStatus    `json:"status" gorm:"column:status"`
+	PaymentStatus         enums.PaymentStatus  `json:"payment_status" gorm:"column:payment_status"`
+	UnitPrice             *float64             `json:"unit_price,omitempty" gorm:"column:unit_price"`
+	Instructions          *string              `json:"instructions,omitempty" gorm:"column:instructions"`
+	OrderReasonConceptID  *int                 `json:"order_reason_concept_id,omitempty" gorm:"column:order_reason_concept_id"`
+	FulfillingEncounterID *int64               `json:"fulfilling_encounter_id,omitempty" gorm:"column:fulfilling_encounter_id"`
+	FulfilledBy           *string              `json:"fulfilled_by,omitempty" gorm:"column:fulfilled_by;type:uuid"`
+	DateActivated         time.Time            `json:"date_activated" gorm:"column:date_activated;autoCreateTime"`
+	ScheduledDate         *time.Time           `json:"scheduled_date,omitempty" gorm:"column:scheduled_date"`
+	DateFulfilled         *time.Time           `json:"date_fulfilled,omitempty" gorm:"column:date_fulfilled"`
+	DateStopped           *time.Time           `json:"date_stopped,omitempty" gorm:"column:date_stopped"`
+	PreviousOrderID       *int64               `json:"previous_order_id,omitempty" gorm:"column:previous_order_id"`
+	CreatedAt             time.Time            `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided                bool                 `json:"voided" gorm:"column:voided"`
 }
 
 func (Order) TableName() string { return "orders" }
 
 type OrderAttributeType struct {
-	ID             int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	Name           string  `json:"name" gorm:"column:name"`
-	Description    *string `json:"description,omitempty" gorm:"column:description"`
-	DepartmentID   *int64  `json:"department_id,omitempty" gorm:"column:department_id"`
-	ConceptClassID *int    `json:"concept_class_id,omitempty" gorm:"column:concept_class_id"`
-	Datatype       string  `json:"datatype" gorm:"column:datatype"`
-	ConceptID      *int    `json:"concept_id,omitempty" gorm:"column:concept_id"`
-	Required       bool    `json:"required" gorm:"column:required"`
-	SortWeight     int     `json:"sort_weight" gorm:"column:sort_weight"`
-	Retired        bool    `json:"retired" gorm:"column:retired"`
+	ID             int                `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Name           string             `json:"name" gorm:"column:name"`
+	Description    *string            `json:"description,omitempty" gorm:"column:description"`
+	DepartmentID   *int64             `json:"department_id,omitempty" gorm:"column:department_id"`
+	ConceptClassID *int               `json:"concept_class_id,omitempty" gorm:"column:concept_class_id"`
+	Datatype       enums.AttrDatatype `json:"datatype" gorm:"column:datatype"`
+	ConceptID      *int               `json:"concept_id,omitempty" gorm:"column:concept_id"`
+	Required       bool               `json:"required" gorm:"column:required"`
+	SortWeight     int                `json:"sort_weight" gorm:"column:sort_weight"`
+	Retired        bool               `json:"retired" gorm:"column:retired"`
 }
 
 func (OrderAttributeType) TableName() string { return "order_attribute_types" }
@@ -88,16 +92,16 @@ type Orderable struct {
 func (Orderable) TableName() string { return "orderables" }
 
 type OrderableAttributeType struct {
-	ID             int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	Name           string  `json:"name" gorm:"column:name"`
-	Description    *string `json:"description,omitempty" gorm:"column:description"`
-	DepartmentID   *int64  `json:"department_id,omitempty" gorm:"column:department_id"`
-	ConceptClassID *int    `json:"concept_class_id,omitempty" gorm:"column:concept_class_id"`
-	Datatype       string  `json:"datatype" gorm:"column:datatype"`
-	ConceptID      *int    `json:"concept_id,omitempty" gorm:"column:concept_id"`
-	Required       bool    `json:"required" gorm:"column:required"`
-	SortWeight     int     `json:"sort_weight" gorm:"column:sort_weight"`
-	Retired        bool    `json:"retired" gorm:"column:retired"`
+	ID             int                `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Name           string             `json:"name" gorm:"column:name"`
+	Description    *string            `json:"description,omitempty" gorm:"column:description"`
+	DepartmentID   *int64             `json:"department_id,omitempty" gorm:"column:department_id"`
+	ConceptClassID *int               `json:"concept_class_id,omitempty" gorm:"column:concept_class_id"`
+	Datatype       enums.AttrDatatype `json:"datatype" gorm:"column:datatype"`
+	ConceptID      *int               `json:"concept_id,omitempty" gorm:"column:concept_id"`
+	Required       bool               `json:"required" gorm:"column:required"`
+	SortWeight     int                `json:"sort_weight" gorm:"column:sort_weight"`
+	Retired        bool               `json:"retired" gorm:"column:retired"`
 }
 
 func (OrderableAttributeType) TableName() string { return "orderable_attribute_types" }

@@ -1,0 +1,20 @@
+package main
+
+import (
+	"net/http"
+
+	sdk "github.com/Nexus-Labs-254/tabibu-ext-sdk"
+)
+
+{{if .HasUI}}
+// handleAction is the stub HTTP handler for requests from the extension UI.
+// Replace this with your domain logic.
+func (e *{{.TypeName}}Extension) handleAction(c sdk.Ctx) error {
+	return c.Status(http.StatusNotImplemented).JSON(map[string]string{
+		"error": "not implemented",
+	})
+}
+{{else}}
+// This extension is headless (no UI). Add event handler methods to main.go
+// and any helper functions here.
+{{end}}

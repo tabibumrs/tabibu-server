@@ -7,31 +7,46 @@ import (
 	"os"
 	"time"
 
+	clidb "github.com/Nexus-Labs-254/Tabibu-Server/cli/db"
 	serverconfig "github.com/Nexus-Labs-254/Tabibu-Server/config"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
 )
 
 // Cmd returns the `tabibu api-key` subtree.
-func Cmd(cfgFile *string) *cobra.Command {
+func Cmd(cfgFile *string, cfgFn func() *serverconfig.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "api-key",
 		Short: "Manage CLI/SDK API keys",
 	}
 	cmd.AddCommand(
-		createCmd(cfgFile),
+		createCmd(cfgFile, cfgFn),
 		listCmd(cfgFile),
 		revokeCmd(cfgFile),
 	)
 	return cmd
 }
 
-func createCmd(cfgFile *string) *cobra.Command {
+func createCmd(cfgFile *string, cfgFn func() *serverconfig.Config) *cobra.Command {
 	var label string
+	var dbURLFlag string
 	c := &cobra.Command{
 		Use:   "create",
 		Short: "Generate a new API key and add it to tabibu.toml",
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			dbURL := dbURLFlag
+			if dbURL == "" {
+				dbURL = cfgFn().DB.URL
+			}
+			if dbURL == "" {
+				fmt.Fprintln(cmd.OutOrStdout(), "⚠  DB_URL not set — skipping system bootstrap.")
+			} else {
+				fmt.Fprintln(cmd.OutOrStdout(), "Bootstrapping system prerequisites...")
+				if err := clidb.EnsureBootstrap(dbURL, cmd.OutOrStdout()); err != nil {
+					return fmt.Errorf("api-key create: bootstrap: %w", err)
+				}
+			}
+
 			raw := make([]byte, 32)
 			if _, err := rand.Read(raw); err != nil {
 				return fmt.Errorf("api-key create: generate random bytes: %w", err)
@@ -55,6 +70,7 @@ func createCmd(cfgFile *string) *cobra.Command {
 		},
 	}
 	c.Flags().StringVar(&label, "label", "", "human-readable description for this key")
+	c.Flags().StringVar(&dbURLFlag, "db-url", "", "Postgres DSN (overrides config)")
 	return c
 }
 

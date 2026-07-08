@@ -43,7 +43,16 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	writeGroup.Post("/", h.Register)
 
 	readGroup := v1.Group("/patients", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
+	readGroup.Get("/", h.List)
 	readGroup.Get("/:id", h.Get)
+}
+
+func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
+	h := handlers.New(m.Repository, m.messaging, m.auth.RBAC)
+	g := v1api.Group("/patients")
+	g.Get("/", h.List)
+	g.Get("/:id", h.Get)
+	g.Post("/", h.Register)
 }
 
 // RegisterSubscriptions implements module.SubscribingModule.

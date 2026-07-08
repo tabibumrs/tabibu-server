@@ -1,0 +1,25 @@
+<template>
+  <div v-if="ready" style="padding: 24px; font-family: system-ui, sans-serif">
+    <h1>{{.Name}}</h1>
+    <p>Extension UI loaded. Replace this placeholder with your interface.</p>
+    <button @click="callAction">Call extension action</button>
+  </div>
+  <div v-else style="padding: 24px">Loading…</div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import { apiFetch } from "./api";
+
+const ready = ref(false);
+
+onMounted(() => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("token")) ready.value = true;
+});
+
+async function callAction() {
+  const r = await apiFetch("/action", { method: "POST", body: JSON.stringify({}) });
+  console.log(await r.json());
+}
+</script>

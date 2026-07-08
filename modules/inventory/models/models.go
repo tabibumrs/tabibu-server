@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+)
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
 // DB table with no transformation needed (§13 of design.md).
@@ -24,16 +28,16 @@ type InventoryItem struct {
 func (InventoryItem) TableName() string { return "inventory_items" }
 
 type InventoryItemAttributeType struct {
-	ID             int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	Name           string  `json:"name" gorm:"column:name"`
-	Description    *string `json:"description,omitempty" gorm:"column:description"`
-	DepartmentID   *int64  `json:"department_id,omitempty" gorm:"column:department_id"`
-	ConceptClassID *int    `json:"concept_class_id,omitempty" gorm:"column:concept_class_id"`
-	Datatype       string  `json:"datatype" gorm:"column:datatype"`
-	ConceptID      *int    `json:"concept_id,omitempty" gorm:"column:concept_id"`
-	Required       bool    `json:"required" gorm:"column:required"`
-	SortWeight     int     `json:"sort_weight" gorm:"column:sort_weight"`
-	Retired        bool    `json:"retired" gorm:"column:retired"`
+	ID             int                `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Name           string             `json:"name" gorm:"column:name"`
+	Description    *string            `json:"description,omitempty" gorm:"column:description"`
+	DepartmentID   *int64             `json:"department_id,omitempty" gorm:"column:department_id"`
+	ConceptClassID *int               `json:"concept_class_id,omitempty" gorm:"column:concept_class_id"`
+	Datatype       enums.AttrDatatype `json:"datatype" gorm:"column:datatype"`
+	ConceptID      *int               `json:"concept_id,omitempty" gorm:"column:concept_id"`
+	Required       bool               `json:"required" gorm:"column:required"`
+	SortWeight     int                `json:"sort_weight" gorm:"column:sort_weight"`
+	Retired        bool               `json:"retired" gorm:"column:retired"`
 }
 
 func (InventoryItemAttributeType) TableName() string { return "inventory_item_attribute_types" }

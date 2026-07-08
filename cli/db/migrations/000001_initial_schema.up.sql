@@ -256,14 +256,13 @@ CREATE TABLE "public"."roles" (
     "name" text NOT NULL UNIQUE,
     "role_group" text NOT NULL,
     "description" text,
-    "privilege_id" bigint NOT NULL UNIQUE DEFAULT 0,
     PRIMARY KEY ("id")
 );
 
 CREATE TABLE "public"."role_privileges" (
-    "id" bigserial NOT NULL,
-    "privilege" text NOT NULL DEFAULT 'deceased',
-    PRIMARY KEY ("id", "privilege")
+    "role_id" integer NOT NULL,
+    "privilege" text NOT NULL,
+    PRIMARY KEY ("role_id", "privilege")
 );
 
 -- =============================================================================
@@ -1496,7 +1495,6 @@ ALTER TABLE "public"."concepts" ADD CONSTRAINT "fk_concepts_retired_by_users_id"
 ALTER TABLE "public"."concepts" ADD CONSTRAINT "fk_concepts_updated_by_users_id" FOREIGN KEY("updated_by") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."concept_sets" ADD CONSTRAINT "fk_concept_sets_member_concept_concepts_id" FOREIGN KEY("member_concept") REFERENCES "public"."concepts"("id");
 ALTER TABLE "public"."concept_sets" ADD CONSTRAINT "fk_concept_sets_set_concept_concepts_id" FOREIGN KEY("set_concept") REFERENCES "public"."concepts"("id");
-ALTER TABLE "public"."departments" ADD CONSTRAINT "fk_departments_created_by_users_id" FOREIGN KEY("created_by") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."departments" ADD CONSTRAINT "fk_departments_parent_department_id_departments_id" FOREIGN KEY("parent_department_id") REFERENCES "public"."departments"("id");
 ALTER TABLE "public"."inventory_dispenses" ADD CONSTRAINT "fk_inventory_dispenses_batch_id_inventory_batches_id" FOREIGN KEY("batch_id") REFERENCES "public"."inventory_batches"("id");
 ALTER TABLE "public"."inventory_dispenses" ADD CONSTRAINT "fk_inventory_dispenses_department_id_departments_id" FOREIGN KEY("department_id") REFERENCES "public"."departments"("id");
@@ -1630,7 +1628,7 @@ ALTER TABLE "public"."visitors" ADD CONSTRAINT "fk_visitors_id_persons_id" FOREI
 ALTER TABLE "public"."wards" ADD CONSTRAINT "fk_wards_department_id_departments_id" FOREIGN KEY("department_id") REFERENCES "public"."departments"("id");
 ALTER TABLE "public"."devices" ADD CONSTRAINT "fk_devices_station_id_stations_id" FOREIGN KEY("station_id") REFERENCES "public"."stations"("id");
 ALTER TABLE "public"."devices" ADD CONSTRAINT "fk_devices_department_id_departments_id" FOREIGN KEY("department_id") REFERENCES "public"."departments"("id");
-ALTER TABLE "public"."role_privileges" ADD CONSTRAINT "fk_role_privileges_id_roles_privilege_id" FOREIGN KEY("id") REFERENCES "public"."roles"("privilege_id");
+ALTER TABLE "public"."role_privileges" ADD CONSTRAINT "fk_role_privileges_role_id_roles_id" FOREIGN KEY("role_id") REFERENCES "public"."roles"("id");
 ALTER TABLE "public"."users" ADD CONSTRAINT "fk_users_department_id_departments_id" FOREIGN KEY("department_id") REFERENCES "public"."departments"("id");
 ALTER TABLE "public"."orders" ADD CONSTRAINT "fk_orders_orderer_staff_id_users_id" FOREIGN KEY("orderer_staff_id") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."orders" ADD CONSTRAINT "fk_orders_fulfilled_by_users_id" FOREIGN KEY("fulfilled_by") REFERENCES "public"."users"("id");

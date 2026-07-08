@@ -34,6 +34,15 @@ func (c *Checker) HasPrivilege(ctx context.Context, roleID int, privilege string
 	return slices.Contains(privs, privilege), nil
 }
 
+// ListPrivileges returns all privilege strings granted to a role.
+func (c *Checker) ListPrivileges(ctx context.Context, roleID int) ([]string, error) {
+	privs, err := c.store.GetRolePrivileges(ctx, roleID)
+	if err != nil {
+		return nil, fmt.Errorf("rbac: list privileges: %w", err)
+	}
+	return privs, nil
+}
+
 // CanAccessResource decides record-level visibility for any (table, id) pair.
 // super_admin always passes; an unrestricted resource is visible to anyone;
 // a restricted one requires an explicit grant or the PrivilegeViewRestricted

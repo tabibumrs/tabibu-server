@@ -13,7 +13,10 @@ import (
 	cliapikey "github.com/Nexus-Labs-254/Tabibu-Server/cli/apikey"
 	cliconfig "github.com/Nexus-Labs-254/Tabibu-Server/cli/config"
 	clidb "github.com/Nexus-Labs-254/Tabibu-Server/cli/db"
+	cliextension "github.com/Nexus-Labs-254/Tabibu-Server/cli/extension"
 	climodules "github.com/Nexus-Labs-254/Tabibu-Server/cli/modules"
+	clipatients "github.com/Nexus-Labs-254/Tabibu-Server/cli/patients"
+	clipersons "github.com/Nexus-Labs-254/Tabibu-Server/cli/persons"
 	cliserver "github.com/Nexus-Labs-254/Tabibu-Server/cli/server"
 	"github.com/Nexus-Labs-254/Tabibu-Server/config"
 )
@@ -51,10 +54,13 @@ Run 'tabibu help' to see all available management commands.`,
 	root.AddCommand(
 		cliserver.Cmd(Run, cfgPtr),
 		cliconfig.Cmd(&cfgFile),
-		cliapikey.Cmd(&cfgFile),
+		cliapikey.Cmd(&cfgFile, cfgPtr),
 		cliadmin.Cmd(),
 		clidb.Cmd(cfgPtr),
 		climodules.Cmd(),
+		clipersons.Cmd(),
+		clipatients.Cmd(),
+		cliextension.Cmd(cfgPtr),
 	)
 
 	return root.ExecuteContext(ctx)

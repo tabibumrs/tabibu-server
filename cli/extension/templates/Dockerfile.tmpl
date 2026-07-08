@@ -1,0 +1,16 @@
+# Build container for cross-compiling the extension binary.
+# Use this in CI/CD to produce platform binaries for packaging with
+# `tabibu extension build`. For local development, run `go run .` directly.
+FROM golang:1.24-alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+# Produce binaries for common targets.
+RUN CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o bin/{{.Name}}-linux-amd64   .
+RUN CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -o bin/{{.Name}}-linux-arm64   .
+RUN CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -o bin/{{.Name}}-darwin-arm64  .
+RUN CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o bin/{{.Name}}-windows-amd64.exe .
+
+FROM scratch
+COPY --from=builder /app/bin /bin

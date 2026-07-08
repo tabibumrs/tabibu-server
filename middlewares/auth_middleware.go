@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/logger"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 )
 
@@ -25,10 +26,12 @@ func Authenticate(secret string) pine.Middleware {
 				}
 			}
 			if tokenStr == "" {
+				logger.Error("auth: missing Authorization header")
 				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "missing token"})
 			}
 			claims, err := auth.ParseToken(tokenStr, secret)
 			if err != nil {
+				logger.Error("auth: invalid token")
 				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid token"})
 			}
 			c.Locals(claimsKey, claims)

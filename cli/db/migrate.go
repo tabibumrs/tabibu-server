@@ -12,16 +12,17 @@ import (
 )
 
 func migrateCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
+	var dbURL string
 	cmd := &cobra.Command{
 		Use:   "migrate",
 		Short: "Run database migrations",
 	}
-	cmd.AddCommand(migrateUpCmd(cfgFn), migrateStatusCmd(cfgFn))
+	cmd.PersistentFlags().StringVar(&dbURL, "db-url", "", "Postgres DSN (overrides config)")
+	cmd.AddCommand(migrateUpCmd(cfgFn, &dbURL), migrateStatusCmd(cfgFn, &dbURL), migrateForceCmd(cfgFn, &dbURL))
 	return cmd
 }
 
-func migrateUpCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
-	var dbURL string
+func migrateUpCmd(cfgFn func() *serverconfig.Config, dbURL *string) *cobra.Command {
 	var dryRun bool
 	c := &cobra.Command{
 		Use:   "up",
@@ -31,7 +32,7 @@ func migrateUpCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 The default database URL comes from tabibu.toml / DB_URL. Use --db-url to
 target a different Postgres instance.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			url := resolveDBURL(dbURL, cfgFn)
+			url := resolveDBURL(*dbURL, cfgFn)
 			if url == "" {
 				return fmt.Errorf("no database URL — set database.url in tabibu.toml or pass --db-url")
 			}
@@ -68,18 +69,16 @@ target a different Postgres instance.`,
 			return nil
 		},
 	}
-	c.Flags().StringVar(&dbURL, "db-url", "", "Postgres DSN (overrides config)")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "show pending migrations without applying them")
 	return c
 }
 
-func migrateStatusCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
-	var dbURL string
+func migrateStatusCmd(cfgFn func() *serverconfig.Config, dbURL *string) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status",
 		Short: "Show applied and pending migrations",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			url := resolveDBURL(dbURL, cfgFn)
+			url := resolveDBURL(*dbURL, cfgFn)
 			if url == "" {
 				return fmt.Errorf("no database URL — set database.url in tabibu.toml or pass --db-url")
 			}
@@ -106,7 +105,42 @@ func migrateStatusCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 			return nil
 		},
 	}
-	c.Flags().StringVar(&dbURL, "db-url", "", "Postgres DSN (overrides config)")
+	return c
+}
+
+func migrateForceCmd(cfgFn func() *serverconfig.Config, dbURL *string) *cobra.Command {
+	c := &cobra.Command{
+		Use:   "force <version>",
+		Short: "Force the migration version, clearing a dirty state",
+		Long: `Mark a specific migration version as applied without running it.
+Use this to recover from a dirty database state left by a failed migration.
+
+Example: if version 1 is dirty, run:
+  tabibu db migrate force 1 --db-url <dsn>
+then re-run:
+  tabibu db migrate up --db-url <dsn>`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			url := resolveDBURL(*dbURL, cfgFn)
+			if url == "" {
+				return fmt.Errorf("no database URL — set database.url in tabibu.toml or pass --db-url")
+			}
+			var version int
+			if _, err := fmt.Sscanf(args[0], "%d", &version); err != nil {
+				return fmt.Errorf("migrate force: version must be an integer, got %q", args[0])
+			}
+			m, err := newMigrator(url)
+			if err != nil {
+				return fmt.Errorf("migrate force: init: %w", err)
+			}
+			defer m.Close()
+			if err := m.Force(version); err != nil {
+				return fmt.Errorf("migrate force: %w", err)
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "✓  Forced version to %d (dirty flag cleared). Run 'migrate up' to apply pending migrations.\n", version)
+			return nil
+		},
+	}
 	return c
 }
 

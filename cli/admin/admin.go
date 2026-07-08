@@ -11,8 +11,8 @@ import "github.com/spf13/cobra"
 func Cmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "admin",
-		Short: "Server administration — privileges and resource access control",
+		Short: "Server administration — users, roles, privileges and resource access control",
 	}
-	cmd.AddCommand(privilegeCmd(), resourceCmd())
+	cmd.AddCommand(usersCmd(), rolesCmd(), privilegeCmd(), resourceCmd())
 	return cmd
 }

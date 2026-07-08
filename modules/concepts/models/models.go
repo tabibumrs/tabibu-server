@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+)
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
 // DB table with no transformation needed (§13 of design.md).
@@ -113,10 +117,10 @@ type ConceptReferenceTerm struct {
 func (ConceptReferenceTerm) TableName() string { return "concept_reference_terms" }
 
 type ConceptReferenceMap struct {
-	ID                     int    `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	ConceptID              int    `json:"concept_id" gorm:"column:concept_id"`
-	ConceptReferenceTermID int    `json:"concept_reference_term_id" gorm:"column:concept_reference_term_id"`
-	MapType                string `json:"map_type" gorm:"column:map_type"`
+	ID                     int                  `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	ConceptID              int                  `json:"concept_id" gorm:"column:concept_id"`
+	ConceptReferenceTermID int                  `json:"concept_reference_term_id" gorm:"column:concept_reference_term_id"`
+	MapType                enums.ConceptMapType `json:"map_type" gorm:"column:map_type"`
 }
 
 func (ConceptReferenceMap) TableName() string { return "concept_reference_maps" }

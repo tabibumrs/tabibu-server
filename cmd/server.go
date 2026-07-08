@@ -24,19 +24,21 @@ import (
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/billing"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/clinical"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/concepts"
+	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension"
+	extensionrepo "github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/forms"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/inventory"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/orders"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/persons"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/pharmacy"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/visits"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
 	brokerKafka "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/kafka"
 	brokerRabbitMQ "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/rabbitmq"
 	brokerSQLite "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/watermillsqlite"
 	pkgcron "github.com/Nexus-Labs-254/Tabibu-Server/pkg/cron"
+	pkgextension "github.com/Nexus-Labs-254/Tabibu-Server/pkg/extension"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/expo"
@@ -79,14 +81,14 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		}
 	}()
 
+	// Network monitor — tracks connectivity state for all offline wrappers.
+	netmon := netstatus.New()
+	go netmon.Start(ctx)
+
 	database, err := db.Connect(cfg.DB)
 	if err != nil {
 		return fmt.Errorf("server: connect to database: %w", err)
 	}
-
-	// Network monitor — tracks connectivity state for all offline wrappers.
-	netmon := netstatus.New()
-	go netmon.Start(ctx)
 
 	// Offline queue — shared watermill-sqlite bus.
 	offlineQ, err := offline.New(database.SQLite, cfg.Offline.MaxRetries, cfg.Offline.RetryInterval)
@@ -129,6 +131,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		Store:     objectStore,
 		Broker:    messageBroker,
 		NetStatus: netmon,
+		Dev:       cfg.Server.Dev,
 	}
 
 	deps.Auth = module.AuthDeps{
@@ -141,6 +144,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 	adminModule := admin.New(deps)
 	deps.Auth.RBAC = rbac.New(adminModule)
+	patientsModule := patients.New(deps)
 
 	app := pine.New(pine.Config{
 		WriteTimeout: 100 * time.Second,
@@ -149,8 +153,8 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 	app.Use(cors.New(cors.Config{
 		AllowedOrigins:   []string{cfg.Server.AllowedOrigin},
-		AllowedHeaders:   "Origin, Content-Type, Authorisation",
-		AllowCredentials: true,
+		AllowedHeaders:   "Origin, Content-Type, Authorization",
+		AllowCredentials: false,
 		MaxAge:           300,
 	}))
 
@@ -204,10 +208,16 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		return c.JSON(map[string]string{"status": "restarting"})
 	})
 
+	extRuntime := pkgextension.New(pkgextension.Deps{
+		Repo:     extensionrepo.New(deps.DB),
+		Cfg:      cfg.Extension,
+		Patients: patientsModule,
+		Broker:   messageBroker,
+	})
+
 	mods := []module.Module{
 		adminModule,
-		patients.New(deps),
-		pharmacy.New(deps),
+		patientsModule,
 		billing.New(deps),
 		clinical.New(deps),
 		concepts.New(deps),
@@ -220,6 +230,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 			EscalationThreshold: cfg.Notifications.EscalationThreshold,
 			EscalationInterval:  cfg.Notifications.EscalationInterval,
 		}),
+		extension.New(deps, extension.Config{
+			RegistryURL:       cfg.Extension.RegistryURL,
+			RegistryPublicKey: cfg.Extension.RegistryPublicKey,
+			DevPaths:          cfg.Extension.DevPaths,
+		}, extRuntime),
 	}
 
 	cronRunner := pkgcron.New()
@@ -236,6 +251,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		}
 	}
 	cronRunner.Start()
+	go func() { _ = extRuntime.StartAll(ctx) }()
 
 	// Hot-reload: when tabibu.toml changes on disk, re-read settings that
 	// don't require a full restart. The api_keys pointer in AuthDeps already
@@ -252,8 +268,9 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	select {
 	case <-ctx.Done():
 		logger.Info("Server shutting down gracefully...")
-		timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		timeout, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 		defer cancel()
+		extRuntime.StopAll(timeout)
 		if err := gracefulShutdown(timeout, database, messageBroker); err != nil {
 			logger.Error("Error during shutdown: ", err.Error())
 		}
@@ -326,7 +343,7 @@ func newSMSSender(cfg config.SMSConfig, q *offline.Queue, mon *netstatus.Monitor
 
 func newPushSender(cfg config.PushConfig, q *offline.Queue, mon *netstatus.Monitor) (notify.PushSender, error) {
 	switch cfg.Provider {
-	case "expo":
+	case "", "expo":
 		return expo.New(q, mon), nil
 	default:
 		return nil, fmt.Errorf("unknown push provider %q", cfg.Provider)

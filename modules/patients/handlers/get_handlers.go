@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/logger"
 	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
 )
 
@@ -20,6 +21,7 @@ func (h *Handler) Get(c *pine.Ctx) error {
 
 	can, err := h.rbac.CanAccessResource(c.Context(), claims.UserID, claims.RoleID, claims.IsSuperAdmin, "patients", id)
 	if err != nil {
+		logger.Error(err.Error())
 		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
 	}
 	if !can {

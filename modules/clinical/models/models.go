@@ -1,43 +1,47 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+)
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
 // DB table with no transformation needed (§13 of design.md).
 
 type Obs struct {
-	ID               int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	PatientID        string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	EncounterID      *int64     `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
-	OrderID          *int64     `json:"order_id,omitempty" gorm:"column:order_id"`
-	SpecimenID       *int64     `json:"specimen_id,omitempty" gorm:"column:specimen_id"`
-	CareEpisodeID    *int64     `json:"care_episode_id,omitempty" gorm:"column:care_episode_id"`
-	ConceptID        int        `json:"concept_id" gorm:"column:concept_id"`
-	ObsDatetime      time.Time  `json:"obs_datetime" gorm:"column:obs_datetime;autoCreateTime"`
-	ObsGroupID       *int64     `json:"obs_group_id,omitempty" gorm:"column:obs_group_id"`
-	ValueNumeric     *float64   `json:"value_numeric,omitempty" gorm:"column:value_numeric"`
-	ValueCoded       *int       `json:"value_coded,omitempty" gorm:"column:value_coded"`
-	ValueText        *string    `json:"value_text,omitempty" gorm:"column:value_text"`
-	ValueDatetime    *time.Time `json:"value_datetime,omitempty" gorm:"column:value_datetime"`
-	ValueBoolean     *bool      `json:"value_boolean,omitempty" gorm:"column:value_boolean"`
-	ValueComplex     *string    `json:"value_complex,omitempty" gorm:"column:value_complex"`
-	ValueUnits       *string    `json:"value_units,omitempty" gorm:"column:value_units"`
-	ReferenceRange   *string    `json:"reference_range,omitempty" gorm:"column:reference_range"`
-	BodySite         *string    `json:"body_site,omitempty" gorm:"column:body_site"`
-	Status           string     `json:"status" gorm:"column:status"`
-	Interpretation   *string    `json:"interpretation,omitempty" gorm:"column:interpretation"`
-	IsCritical       bool       `json:"is_critical" gorm:"column:is_critical"`
-	Comments         *string    `json:"comments,omitempty" gorm:"column:comments"`
-	ReportedBy       *string    `json:"reported_by,omitempty" gorm:"column:reported_by;type:uuid"`
-	ReportedAt       *time.Time `json:"reported_at,omitempty" gorm:"column:reported_at"`
-	VerifiedBy       *string    `json:"verified_by,omitempty" gorm:"column:verified_by;type:uuid"`
-	VerifiedAt       *time.Time `json:"verified_at,omitempty" gorm:"column:verified_at"`
-	CreatedAt        time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	Voided           bool       `json:"voided" gorm:"column:voided"`
-	PreviousVersion  *int64     `json:"previous_version,omitempty" gorm:"column:previous_version"`
-	FormSubmissionID *int64     `json:"form_submission_id,omitempty" gorm:"column:form_submission_id"`
-	FormFieldID      *int       `json:"form_field_id,omitempty" gorm:"column:form_field_id"`
-	SignerPersonID   *string    `json:"signer_person_id,omitempty" gorm:"column:signer_person_id;type:uuid"`
+	ID               int64                    `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID        string                   `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	EncounterID      *int64                   `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
+	OrderID          *int64                   `json:"order_id,omitempty" gorm:"column:order_id"`
+	SpecimenID       *int64                   `json:"specimen_id,omitempty" gorm:"column:specimen_id"`
+	CareEpisodeID    *int64                   `json:"care_episode_id,omitempty" gorm:"column:care_episode_id"`
+	ConceptID        int                      `json:"concept_id" gorm:"column:concept_id"`
+	ObsDatetime      time.Time                `json:"obs_datetime" gorm:"column:obs_datetime;autoCreateTime"`
+	ObsGroupID       *int64                   `json:"obs_group_id,omitempty" gorm:"column:obs_group_id"`
+	ValueNumeric     *float64                 `json:"value_numeric,omitempty" gorm:"column:value_numeric"`
+	ValueCoded       *int                     `json:"value_coded,omitempty" gorm:"column:value_coded"`
+	ValueText        *string                  `json:"value_text,omitempty" gorm:"column:value_text"`
+	ValueDatetime    *time.Time               `json:"value_datetime,omitempty" gorm:"column:value_datetime"`
+	ValueBoolean     *bool                    `json:"value_boolean,omitempty" gorm:"column:value_boolean"`
+	ValueComplex     *string                  `json:"value_complex,omitempty" gorm:"column:value_complex"`
+	ValueUnits       *string                  `json:"value_units,omitempty" gorm:"column:value_units"`
+	ReferenceRange   *string                  `json:"reference_range,omitempty" gorm:"column:reference_range"`
+	BodySite         *enums.Laterality        `json:"body_site,omitempty" gorm:"column:body_site"`
+	Status           enums.ObsStatus          `json:"status" gorm:"column:status"`
+	Interpretation   *enums.ObsInterpretation `json:"interpretation,omitempty" gorm:"column:interpretation"`
+	IsCritical       bool                     `json:"is_critical" gorm:"column:is_critical"`
+	Comments         *string                  `json:"comments,omitempty" gorm:"column:comments"`
+	ReportedBy       *string                  `json:"reported_by,omitempty" gorm:"column:reported_by;type:uuid"`
+	ReportedAt       *time.Time               `json:"reported_at,omitempty" gorm:"column:reported_at"`
+	VerifiedBy       *string                  `json:"verified_by,omitempty" gorm:"column:verified_by;type:uuid"`
+	VerifiedAt       *time.Time               `json:"verified_at,omitempty" gorm:"column:verified_at"`
+	CreatedAt        time.Time                `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided           bool                     `json:"voided" gorm:"column:voided"`
+	PreviousVersion  *int64                   `json:"previous_version,omitempty" gorm:"column:previous_version"`
+	FormSubmissionID *int64                   `json:"form_submission_id,omitempty" gorm:"column:form_submission_id"`
+	FormFieldID      *int                     `json:"form_field_id,omitempty" gorm:"column:form_field_id"`
+	SignerPersonID   *string                  `json:"signer_person_id,omitempty" gorm:"column:signer_person_id;type:uuid"`
 }
 
 func (Obs) TableName() string { return "obs" }
@@ -58,20 +62,20 @@ type Specimen struct {
 func (Specimen) TableName() string { return "specimens" }
 
 type ClinicalDocument struct {
-	ID             int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	ConceptType    int        `json:"concept_type" gorm:"column:concept_type"`
-	PatientID      string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	EncounterID    *int64     `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
-	OrderID        *int64     `json:"order_id,omitempty" gorm:"column:order_id"`
-	DepartmentID   *int64     `json:"department_id,omitempty" gorm:"column:department_id"`
-	AuthorID       string     `json:"author_id" gorm:"column:author_id;type:uuid"`
-	Title          *string    `json:"title,omitempty" gorm:"column:title"`
-	Body           string     `json:"body" gorm:"column:body"`
-	Recommendation *string    `json:"recommendation,omitempty" gorm:"column:recommendation"`
-	Status         string     `json:"status" gorm:"column:status"`
-	CreatedAt      time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt      *time.Time `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
-	Voided         bool       `json:"voided" gorm:"column:voided"`
+	ID             int64           `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	ConceptType    int             `json:"concept_type" gorm:"column:concept_type"`
+	PatientID      string          `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	EncounterID    *int64          `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
+	OrderID        *int64          `json:"order_id,omitempty" gorm:"column:order_id"`
+	DepartmentID   *int64          `json:"department_id,omitempty" gorm:"column:department_id"`
+	AuthorID       string          `json:"author_id" gorm:"column:author_id;type:uuid"`
+	Title          *string         `json:"title,omitempty" gorm:"column:title"`
+	Body           string          `json:"body" gorm:"column:body"`
+	Recommendation *string         `json:"recommendation,omitempty" gorm:"column:recommendation"`
+	Status         enums.ObsStatus `json:"status" gorm:"column:status"`
+	CreatedAt      time.Time       `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt      *time.Time      `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
+	Voided         bool            `json:"voided" gorm:"column:voided"`
 }
 
 func (ClinicalDocument) TableName() string { return "clinical_documents" }
@@ -102,30 +106,30 @@ type ImagingStudy struct {
 func (ImagingStudy) TableName() string { return "imaging_studies" }
 
 type ClinicalProcedure struct {
-	ID               int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	PatientID        string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	DepartmentID     int64      `json:"department_id" gorm:"column:department_id"`
-	CareEpisodeID    *int64     `json:"care_episode_id,omitempty" gorm:"column:care_episode_id"`
-	EncounterID      *int64     `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
-	ProcedureConcept *int       `json:"procedure_concept,omitempty" gorm:"column:procedure_concept"`
-	ProcedureName    string     `json:"procedure_name" gorm:"column:procedure_name"`
-	StageNumber      int16      `json:"stage_number" gorm:"column:stage_number"`
-	StagesPlanned    *int16     `json:"stages_planned,omitempty" gorm:"column:stages_planned"`
-	Laterality       string     `json:"laterality" gorm:"column:laterality"`
-	Status           string     `json:"status" gorm:"column:status"`
-	ScheduledFor     *time.Time `json:"scheduled_for,omitempty" gorm:"column:scheduled_for"`
-	PerformedAt      *time.Time `json:"performed_at,omitempty" gorm:"column:performed_at"`
-	SurgeonID        *string    `json:"surgeon_id,omitempty" gorm:"column:surgeon_id;type:uuid"`
-	AssistantID      *string    `json:"assistant_id,omitempty" gorm:"column:assistant_id;type:uuid"`
-	AnaesthetistID   *string    `json:"anaesthetist_id,omitempty" gorm:"column:anaesthetist_id;type:uuid"`
-	AnaesthesiaType  *string    `json:"anaesthesia_type,omitempty" gorm:"column:anaesthesia_type"`
-	Theatre          *string    `json:"theatre,omitempty" gorm:"column:theatre"`
-	DurationMins     *int       `json:"duration_mins,omitempty" gorm:"column:duration_mins"`
-	ImplantsUsed     *string    `json:"implants_used,omitempty" gorm:"column:implants_used"`
-	OperativeNotes   *string    `json:"operative_notes,omitempty" gorm:"column:operative_notes"`
-	Complications    *string    `json:"complications,omitempty" gorm:"column:complications"`
-	CreatedAt        time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	Voided           bool       `json:"voided" gorm:"column:voided"`
+	ID               int64            `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID        string           `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	DepartmentID     int64            `json:"department_id" gorm:"column:department_id"`
+	CareEpisodeID    *int64           `json:"care_episode_id,omitempty" gorm:"column:care_episode_id"`
+	EncounterID      *int64           `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
+	ProcedureConcept *int             `json:"procedure_concept,omitempty" gorm:"column:procedure_concept"`
+	ProcedureName    string           `json:"procedure_name" gorm:"column:procedure_name"`
+	StageNumber      int16            `json:"stage_number" gorm:"column:stage_number"`
+	StagesPlanned    *int16           `json:"stages_planned,omitempty" gorm:"column:stages_planned"`
+	Laterality       enums.Laterality `json:"laterality" gorm:"column:laterality"`
+	Status           string           `json:"status" gorm:"column:status"`
+	ScheduledFor     *time.Time       `json:"scheduled_for,omitempty" gorm:"column:scheduled_for"`
+	PerformedAt      *time.Time       `json:"performed_at,omitempty" gorm:"column:performed_at"`
+	SurgeonID        *string          `json:"surgeon_id,omitempty" gorm:"column:surgeon_id;type:uuid"`
+	AssistantID      *string          `json:"assistant_id,omitempty" gorm:"column:assistant_id;type:uuid"`
+	AnaesthetistID   *string          `json:"anaesthetist_id,omitempty" gorm:"column:anaesthetist_id;type:uuid"`
+	AnaesthesiaType  *string          `json:"anaesthesia_type,omitempty" gorm:"column:anaesthesia_type"`
+	Theatre          *string          `json:"theatre,omitempty" gorm:"column:theatre"`
+	DurationMins     *int             `json:"duration_mins,omitempty" gorm:"column:duration_mins"`
+	ImplantsUsed     *string          `json:"implants_used,omitempty" gorm:"column:implants_used"`
+	OperativeNotes   *string          `json:"operative_notes,omitempty" gorm:"column:operative_notes"`
+	Complications    *string          `json:"complications,omitempty" gorm:"column:complications"`
+	CreatedAt        time.Time        `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided           bool             `json:"voided" gorm:"column:voided"`
 }
 
 func (ClinicalProcedure) TableName() string { return "clinical_procedures" }

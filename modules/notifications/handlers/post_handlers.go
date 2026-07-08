@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/logger"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/models"
 )
 
@@ -19,7 +20,8 @@ func (h *Handler) RegisterDevice(c *pine.Ctx) error {
 	}
 
 	if err := h.repo.UpsertPushToken(c.Context(), *req); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": "failed to register device"})
+		logger.Error(err.Error())
+		return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": err.Error()})
 	}
 
 	return c.Status(http.StatusOK).JSON(map[string]string{"status": "ok"})

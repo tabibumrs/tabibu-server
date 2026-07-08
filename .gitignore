@@ -33,3 +33,6 @@ go.work.sum
 tabibu.toml
 tabibu-server.log
 tabibu.db
+
+# Extension binaries and logs — installed at runtime, not version-controlled
+data/extensions/

@@ -3,9 +3,11 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"runtime/debug"
 	"time"
 
 	"github.com/Nexus-Labs-254/Tabibu-Server/cli"
@@ -33,13 +35,56 @@ func Cmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
 }
 
 func startCmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
-	return &cobra.Command{
+	var extDevDirs []string
+
+	cmd := &cobra.Command{
 		Use:   "start",
 		Short: "Start the Tabibu HTTP server",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runFn(cmd.Context(), cfgFn())
+			cfg := cfgFn()
+			// Merge --ext-dev-dir flag values into config so extension.New()
+			// sees them during module initialisation.
+			if len(extDevDirs) > 0 {
+				cfg.Extension.DevPaths = append(cfg.Extension.DevPaths, extDevDirs...)
+			}
+			for {
+				err := safeRun(cmd.Context(), cfg, runFn)
+				if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return nil
+				}
+				var pe *panicErr
+				if !errors.As(err, &pe) {
+					return err // normal startup/runtime error — propagate and exit
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "critical: server panic — restarting in 5s\n%v\n", pe)
+				select {
+				case <-cmd.Context().Done():
+					return nil
+				case <-time.After(5 * time.Second):
+				}
+			}
 		},
 	}
+	cmd.Flags().StringArrayVar(&extDevDirs, "ext-dev-dir", nil, "local extension directory to auto-register (repeatable)")
+	return cmd
+}
+
+type panicErr struct {
+	cause interface{}
+	stack []byte
+}
+
+func (e *panicErr) Error() string {
+	return fmt.Sprintf("panic: %v\n%s", e.cause, e.stack)
+}
+
+func safeRun(ctx context.Context, cfg *config.Config, fn RunFn) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = &panicErr{cause: r, stack: debug.Stack()}
+		}
+	}()
+	return fn(ctx, cfg)
 }
 
 func statusCmd(localCfg func() *config.Config) *cobra.Command {

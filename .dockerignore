@@ -30,3 +30,6 @@ vendor/
 # Test artefacts
 *_test.go
 testdata/
+
+# Extension binaries — installed at runtime, not baked into the image
+data/extensions/

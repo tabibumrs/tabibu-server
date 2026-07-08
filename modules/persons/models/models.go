@@ -1,13 +1,17 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+)
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
 // DB table with no transformation needed (§13 of design.md).
 
 type Person struct {
 	ID                 string     `json:"id" gorm:"primaryKey;column:id;type:uuid"`
-	Sex                string     `json:"sex" gorm:"column:sex"`
+	Sex                enums.Sex  `json:"sex" gorm:"column:sex"`
 	Salutation         string     `json:"salutation,omitempty" gorm:"column:salutation"`
 	GivenName          string     `json:"given_name,omitempty" gorm:"column:given_name"`
 	MiddleName         string     `json:"middle_name,omitempty" gorm:"column:middle_name"`
@@ -22,7 +26,13 @@ type Person struct {
 	Email              *string    `json:"email,omitempty" gorm:"column:email"`
 	PhotoURL           *string    `json:"photo_url,omitempty" gorm:"column:photo_url"`
 	CreatedAt          time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	CreatedBy          *string    `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
+	UpdatedAt          *time.Time `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
+	UpdatedBy          *string    `json:"updated_by,omitempty" gorm:"column:updated_by;type:uuid"`
 	Voided             bool       `json:"voided" gorm:"column:voided"`
+	VoidedBy           *string    `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
+	DateVoided         *time.Time `json:"date_voided,omitempty" gorm:"column:date_voided"`
+	VoidReason         *string    `json:"void_reason,omitempty" gorm:"column:void_reason"`
 }
 
 func (Person) TableName() string { return "persons" }
@@ -60,13 +70,13 @@ type PersonAttribute struct {
 func (PersonAttribute) TableName() string { return "person_attributes" }
 
 type PersonAttributeType struct {
-	ID            int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	Name          string  `json:"name" gorm:"column:name"`
-	Description   *string `json:"description,omitempty" gorm:"column:description"`
-	Datatype      string  `json:"datatype" gorm:"column:datatype"`
-	ConceptDomain *int    `json:"concept_domain,omitempty" gorm:"column:concept_domain"`
-	SortWeight    int     `json:"sort_weight" gorm:"column:sort_weight"`
-	Retired       bool    `json:"retired" gorm:"column:retired"`
+	ID            int                `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Name          string             `json:"name" gorm:"column:name"`
+	Description   *string            `json:"description,omitempty" gorm:"column:description"`
+	Datatype      enums.AttrDatatype `json:"datatype" gorm:"column:datatype"`
+	ConceptDomain *int               `json:"concept_domain,omitempty" gorm:"column:concept_domain"`
+	SortWeight    int                `json:"sort_weight" gorm:"column:sort_weight"`
+	Retired       bool               `json:"retired" gorm:"column:retired"`
 }
 
 func (PersonAttributeType) TableName() string { return "person_attribute_types" }

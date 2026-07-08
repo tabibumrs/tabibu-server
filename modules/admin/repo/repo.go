@@ -5,6 +5,8 @@ import (
 
 	"github.com/Nexus-Labs-254/Tabibu-Server/db"
 	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/models"
+	personModels "github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/models"
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 	"gorm.io/gorm"
 )
 
@@ -12,12 +14,23 @@ import (
 // operation. Policy decisions (privilege evaluation, super_admin bypass,
 // restricted+grant composition) live in pkg/rbac, not here.
 type Repository interface {
-	Authenticate(ctx context.Context, username, password string) (models.User, string, error)
-	CreateUser(ctx context.Context, personID, username, password string, roleID int, departmentID int64) (models.User, error)
+	Authenticate(ctx context.Context, username, password string) (models.User, personModels.Person, error)
+	CreateUser(ctx context.Context, claims auth.Claims, personID, username, password string, roleID int, departmentID int64) (models.User, error)
+	GetUser(ctx context.Context, id string) (models.User, error)
+	GetUserByEmail(ctx context.Context, email string) (models.User, error)
+	ListUsers(ctx context.Context, query string, roleID int) ([]UserWithPerson, error)
+	CreateUserWithPerson(ctx context.Context, claims auth.Claims, req CreateUserWithPersonRequest) (models.User, error)
+	ResetPassword(ctx context.Context, userID, currentPassword, newPassword string, bypass bool) error
+	SetUserActive(ctx context.Context, userID string, active bool) error
+
+	CreateRole(ctx context.Context, name, group, description string) (models.Role, error)
+	ListRoles(ctx context.Context) ([]models.Role, error)
+	GetRole(ctx context.Context, id int) (models.Role, error)
 
 	GetRolePrivileges(ctx context.Context, roleID int) ([]string, error)
-	GrantPrivilege(ctx context.Context, roleID int, privilege string) error
-	RevokePrivilege(ctx context.Context, roleID int, privilege string) error
+	ListAllPrivileges(ctx context.Context) ([]string, error)
+	GrantPrivileges(ctx context.Context, roleID int, privileges []string) error
+	RevokePrivileges(ctx context.Context, roleID int, privileges []string) error
 
 	IsResourceRestricted(ctx context.Context, table, id string) (bool, error)
 	HasResourceGrant(ctx context.Context, table, id, userID string) (bool, error)

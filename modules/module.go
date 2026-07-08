@@ -25,6 +25,7 @@ type Deps struct {
 	Broker    broker.Broker
 	NetStatus *netstatus.Monitor
 	Auth      AuthDeps
+	Dev       bool // true when the server was started with --dev (HTTP, insecure cookies)
 }
 
 // RBACChecker matches pkg/rbac.Checker's public methods. Defined here, not in
@@ -33,6 +34,7 @@ type Deps struct {
 type RBACChecker interface {
 	HasPrivilege(ctx context.Context, roleID int, privilege string) (bool, error)
 	CanAccessResource(ctx context.Context, userID string, roleID int, isSuperAdmin bool, table, id string) (bool, error)
+	ListPrivileges(ctx context.Context, roleID int) ([]string, error)
 }
 
 // AuthDeps is threaded through Deps so every module can gate its own routes

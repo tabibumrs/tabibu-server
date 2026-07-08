@@ -19,7 +19,7 @@ func Cmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 		Use:   "db",
 		Short: "Database management — schema and migrations",
 	}
-	cmd.AddCommand(schemaCmd(cfgFn), migrateCmd(cfgFn))
+	cmd.AddCommand(schemaCmd(cfgFn), migrateCmd(cfgFn), bootstrapCmd(cfgFn))
 	return cmd
 }
 

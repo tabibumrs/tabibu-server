@@ -1,0 +1,37 @@
+[extension]
+name        = "{{.Name}}"
+version     = "0.1.0"
+description = "A Tabibu extension"
+author      = "{{.Author}}"
+category    = "{{.Category}}"
+min_tabibu  = "1.0.0"
+
+# Privileges — the user must hold this privilege to open the extension UI.
+# Leave empty to allow any authenticated user.
+[extension.privileges]
+required = ""
+
+{{if .HasUI -}}
+[extension.ui]
+has_ui   = true
+dev_port = 5173   # Vite dev server port (used only when EXT_DEV=true)
+{{end}}
+# Runtime settings
+[runtime]
+binary            = "bin/{{.Name}}"   # path to the platform binary inside the .tabibu package
+stop_grace_period = 30                # seconds to wait for drain_done before SIGKILL
+
+# Contributions — actions and events this extension provides / subscribes to.
+# [[contributes.actions]]
+# id      = "{{.Name}}.my_action"
+# label   = "My Action"
+# context = "billing.bill"          # screen context where this action appears
+
+# [[contributes.events]]
+# subscribe = "billing.payment_requested"
+
+# Extension config — key-value pairs editable in the Tabibu admin panel.
+# These are pushed to the extension via the config_update stdio message
+# whenever an admin changes them. Extensions read them via sdk.Config().
+# [extension.config]
+# EXAMPLE_KEY = ""

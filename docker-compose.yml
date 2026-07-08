@@ -1,59 +1,9 @@
 version: "3.9"
 
-# ── Services ──────────────────────────────────────────────────────────────────
 services:
-  tabibu:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: tabibu-server:local
-    restart: unless-stopped
-    ports:
-      - "8080:8080"
-    volumes:
-      - tabibu_config:/etc/tabibu
-      - tabibu_data:/var/lib/tabibu
-    environment:
-      # ── Secrets (never in tabibu.toml) ────────────────────────────────────
-      # Generate a strong secret: openssl rand -hex 32
-      AUTH_JWT_SECRET: "${AUTH_JWT_SECRET}"
 
-      # Postgres DSN — credentials stay in env, not in the config file.
-      DB_URL: "${DB_URL}"
-
-      # Storage credentials
-      STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY}"
-      STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY}"
-
-      # Email — uncomment the provider you use
-      # POSTAL_API_KEY: "${POSTAL_API_KEY}"
-      # SES_ACCESS_KEY: "${SES_ACCESS_KEY}"
-      # SES_SECRET_KEY: "${SES_SECRET_KEY}"
-
-      # SMS
-      # TWILIO_ACCOUNT_SID: "${TWILIO_ACCOUNT_SID}"
-      # TWILIO_AUTH_TOKEN:  "${TWILIO_AUTH_TOKEN}"
-
-      # Broker URL constructed from the RABBITMQ_PASSWORD secret.
-      BROKER_URL: "amqp://tabibu:${RABBITMQ_PASSWORD}@rabbitmq:5672/"
-
-      # ── Structural overrides (can also live in tabibu.toml) ───────────────
-      # Override Docker-specific paths that differ from the default toml values.
-      # The log location and offline dir point into the persistent data volume.
-      TABIBU_SERVER_LOG_LOCATION: /var/log/tabibu/
-      TABIBU_OFFLINE_STORAGE_DIR: /var/lib/tabibu/offline-uploads/
-      TABIBU_DATABASE_SQLITE_PATH: /var/lib/tabibu/tabibu.db
-
-      # Super-admin email — required; set before first start.
-      AUTH_SUPER_ADMIN_EMAIL: "${AUTH_SUPER_ADMIN_EMAIL}"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-
-  # ── Infrastructure ──────────────────────────────────────────────────────────
-  # Remove postgres/rabbitmq/minio if you already have external instances.
+  # ── 1. Database ────────────────────────────────────────────────────────────────
+  # Remove if you are pointing at an external Postgres instance.
 
   postgres:
     image: postgres:18-bookworm
@@ -64,12 +14,14 @@ services:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./tabibu_schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tabibu"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # ── 2. Message broker ──────────────────────────────────────────────────────────
+  # Remove if you are pointing at an external RabbitMQ instance.
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
@@ -86,6 +38,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # ── 3. Object storage ──────────────────────────────────────────────────────────
+  # Remove if you are pointing at an external S3-compatible bucket.
 
   minio:
     image: minio/minio:latest
@@ -105,13 +60,96 @@ services:
       timeout: 5s
       retries: 5
 
-# ── Named volumes (persist across restarts and `docker compose down`) ──────────
-# tabibu_config   → /etc/tabibu/tabibu.toml + CLI-managed changes (api-key, config set)
-# tabibu_data     → SQLite cache file + offline upload buffer
-# On Fly.io use `fly volumes create <name> --size 1` and mount at the same paths.
+  # ── 4. Application ─────────────────────────────────────────────────────────────
+
+  tabibu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tabibu-server:local
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - tabibu_config:/etc/tabibu
+      - tabibu_data:/var/lib/tabibu
+    environment:
+      # ── Secrets (never in tabibu.toml) ────────────────────────────────────────
+      # Generate a strong random value: openssl rand -hex 32
+      AUTH_JWT_SECRET: "${AUTH_JWT_SECRET}"
+
+      # Postgres DSN — credentials stay in env, not in the config file.
+      DB_URL: "${DB_URL}"
+
+      # Storage credentials
+      STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY}"
+      STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY}"
+
+      # Email — uncomment the provider you use
+      # POSTAL_API_KEY: "${POSTAL_API_KEY}"
+      # SES_ACCESS_KEY: "${SES_ACCESS_KEY}"
+      # SES_SECRET_KEY: "${SES_SECRET_KEY}"
+
+      # SMS
+      # TWILIO_ACCOUNT_SID: "${TWILIO_ACCOUNT_SID}"
+      # TWILIO_AUTH_TOKEN:  "${TWILIO_AUTH_TOKEN}"
+
+      # Broker URL — constructed from the RABBITMQ_PASSWORD secret.
+      BROKER_URL: "amqp://tabibu:${RABBITMQ_PASSWORD}@rabbitmq:5672/"
+
+      # ── Docker path overrides ──────────────────────────────────────────────────
+      # These differ from the default tabibu.toml values and point into the
+      # persistent data volume so logs and uploads survive container restarts.
+      TABIBU_SERVER_LOG_LOCATION: /var/log/tabibu/
+      TABIBU_OFFLINE_STORAGE_DIR: /var/lib/tabibu/offline-uploads/
+      TABIBU_DATABASE_SQLITE_PATH: /var/lib/tabibu/tabibu.db
+
+      # Super-admin email — required; set before first start.
+      AUTH_SUPER_ADMIN_EMAIL: "${AUTH_SUPER_ADMIN_EMAIL}"
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  # ── 5. Init: database setup (runs once, idempotent on restart) ─────────────────
+  # Both services use the image built above. Docker Compose builds it before
+  # starting any containers, so the image is always available here.
+
+  migrate:
+    image: tabibu-server:local
+    command:
+      - tabibu
+      - db
+      - migrate
+      - up
+      - --db-url
+      - "postgres://tabibu:${POSTGRES_PASSWORD}@postgres:5432/tabibu?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: on-failure
+
+  bootstrap:
+    image: tabibu-server:local
+    command:
+      - tabibu
+      - db
+      - bootstrap
+      - --db-url
+      - "postgres://tabibu:${POSTGRES_PASSWORD}@postgres:5432/tabibu?sslmode=disable"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: on-failure
+
+# ── Named volumes ──────────────────────────────────────────────────────────────
+# tabibu_config → /etc/tabibu/tabibu.toml + CLI-managed changes (api-key, config set)
+# tabibu_data   → SQLite cache file + offline upload buffer
+# On Fly.io: fly volumes create <name> --size 1 and mount at the same paths.
 volumes:
-  tabibu_config:
-  tabibu_data:
   postgres_data:
   rabbitmq_data:
   minio_data:
+  tabibu_config:
+  tabibu_data:

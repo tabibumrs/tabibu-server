@@ -1,22 +1,26 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+)
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
 // DB table with no transformation needed (§13 of design.md).
 
 type Visit struct {
-	ID           int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	PatientID    string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	VisitTypeID  int        `json:"visit_type_id" gorm:"column:visit_type_id"`
-	CareSetting  string     `json:"care_setting" gorm:"column:care_setting"`
-	Status       string     `json:"status" gorm:"column:status"`
-	DepartmentID *int64     `json:"department_id,omitempty" gorm:"column:department_id"`
-	PaymentType  *string    `json:"payment_type,omitempty" gorm:"column:payment_type"`
-	DateStarted  time.Time  `json:"date_started" gorm:"column:date_started;autoCreateTime"`
-	DateStopped  *time.Time `json:"date_stopped,omitempty" gorm:"column:date_stopped"`
-	CreatedAt    time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	Voided       bool       `json:"voided" gorm:"column:voided"`
+	ID           int64              `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID    string             `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	VisitTypeID  int                `json:"visit_type_id" gorm:"column:visit_type_id"`
+	CareSetting  enums.CareSetting  `json:"care_setting" gorm:"column:care_setting"`
+	Status       enums.VisitStatus  `json:"status" gorm:"column:status"`
+	DepartmentID *int64             `json:"department_id,omitempty" gorm:"column:department_id"`
+	PaymentType  *enums.PaymentType `json:"payment_type,omitempty" gorm:"column:payment_type"`
+	DateStarted  time.Time          `json:"date_started" gorm:"column:date_started;autoCreateTime"`
+	DateStopped  *time.Time         `json:"date_stopped,omitempty" gorm:"column:date_stopped"`
+	CreatedAt    time.Time          `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided       bool               `json:"voided" gorm:"column:voided"`
 }
 
 func (Visit) TableName() string { return "visits" }
@@ -31,19 +35,19 @@ type VisitType struct {
 func (VisitType) TableName() string { return "visit_types" }
 
 type Encounter struct {
-	ID                int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	VisitID           int64      `json:"visit_id" gorm:"column:visit_id"`
-	PatientID         string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	EncounterTypeID   int        `json:"encounter_type_id" gorm:"column:encounter_type_id"`
-	DepartmentID      *int64     `json:"department_id,omitempty" gorm:"column:department_id"`
-	StationID         *int64     `json:"station_id,omitempty" gorm:"column:station_id"`
-	Status            string     `json:"status" gorm:"column:status"`
-	EncounterDatetime time.Time  `json:"encounter_datetime" gorm:"column:encounter_datetime;autoCreateTime"`
-	EndedAt           *time.Time `json:"ended_at,omitempty" gorm:"column:ended_at"`
-	ChiefComplaint    *string    `json:"chief_complaint,omitempty" gorm:"column:chief_complaint"`
-	Summary           *string    `json:"summary,omitempty" gorm:"column:summary"`
-	CreatedAt         time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	Voided            bool       `json:"voided" gorm:"column:voided"`
+	ID                int64                 `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	VisitID           int64                 `json:"visit_id" gorm:"column:visit_id"`
+	PatientID         string                `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	EncounterTypeID   int                   `json:"encounter_type_id" gorm:"column:encounter_type_id"`
+	DepartmentID      *int64                `json:"department_id,omitempty" gorm:"column:department_id"`
+	StationID         *int64                `json:"station_id,omitempty" gorm:"column:station_id"`
+	Status            enums.EncounterStatus `json:"status" gorm:"column:status"`
+	EncounterDatetime time.Time             `json:"encounter_datetime" gorm:"column:encounter_datetime;autoCreateTime"`
+	EndedAt           *time.Time            `json:"ended_at,omitempty" gorm:"column:ended_at"`
+	ChiefComplaint    *string               `json:"chief_complaint,omitempty" gorm:"column:chief_complaint"`
+	Summary           *string               `json:"summary,omitempty" gorm:"column:summary"`
+	CreatedAt         time.Time             `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided            bool                  `json:"voided" gorm:"column:voided"`
 }
 
 func (Encounter) TableName() string { return "encounters" }
@@ -76,34 +80,34 @@ type EncounterProvider struct {
 func (EncounterProvider) TableName() string { return "encounter_provider" }
 
 type EncounterDiagnosis struct {
-	ID                int64     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	EncounterID       int64     `json:"encounter_id" gorm:"column:encounter_id"`
-	PatientID         string    `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	ConditionID       *int64    `json:"condition_id,omitempty" gorm:"column:condition_id"`
-	DiagnosisConcept  *int      `json:"diagnosis_concept,omitempty" gorm:"column:diagnosis_concept"`
-	DiagnosisNonCoded *string   `json:"diagnosis_non_coded,omitempty" gorm:"column:diagnosis_non_coded"`
-	Certainty         string    `json:"certainty" gorm:"column:certainty"`
-	Rank              string    `json:"rank" gorm:"column:rank"`
-	Severity          *string   `json:"severity,omitempty" gorm:"column:severity"`
-	DiagnosedBy       *string   `json:"diagnosed_by,omitempty" gorm:"column:diagnosed_by;type:uuid"`
-	DiagnosedAt       time.Time `json:"diagnosed_at" gorm:"column:diagnosed_at;autoCreateTime"`
-	CreatedAt         time.Time `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	Voided            bool      `json:"voided" gorm:"column:voided"`
+	ID                int64           `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	EncounterID       int64           `json:"encounter_id" gorm:"column:encounter_id"`
+	PatientID         string          `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	ConditionID       *int64          `json:"condition_id,omitempty" gorm:"column:condition_id"`
+	DiagnosisConcept  *int            `json:"diagnosis_concept,omitempty" gorm:"column:diagnosis_concept"`
+	DiagnosisNonCoded *string         `json:"diagnosis_non_coded,omitempty" gorm:"column:diagnosis_non_coded"`
+	Certainty         enums.Certainty `json:"certainty" gorm:"column:certainty"`
+	Rank              string          `json:"rank" gorm:"column:rank"`
+	Severity          *enums.Severity `json:"severity,omitempty" gorm:"column:severity"`
+	DiagnosedBy       *string         `json:"diagnosed_by,omitempty" gorm:"column:diagnosed_by;type:uuid"`
+	DiagnosedAt       time.Time       `json:"diagnosed_at" gorm:"column:diagnosed_at;autoCreateTime"`
+	CreatedAt         time.Time       `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided            bool            `json:"voided" gorm:"column:voided"`
 }
 
 func (EncounterDiagnosis) TableName() string { return "encounter_diagnosis" }
 
 type Appointment struct {
-	ID            int64     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	PatientID     string    `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	DepartmentID  int64     `json:"department_id" gorm:"column:department_id"`
-	StaffID       *string   `json:"staff_id,omitempty" gorm:"column:staff_id;type:uuid"`
-	ScheduledAt   time.Time `json:"scheduled_at" gorm:"column:scheduled_at"`
-	DurationMins  int       `json:"duration_mins" gorm:"column:duration_mins"`
-	Status        string    `json:"status" gorm:"column:status"`
-	BookingOrigin *string   `json:"booking_origin,omitempty" gorm:"column:booking_origin"`
-	CreatedAt     time.Time `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	Voided        bool      `json:"voided" gorm:"column:voided"`
+	ID            int64                   `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID     string                  `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	DepartmentID  int64                   `json:"department_id" gorm:"column:department_id"`
+	StaffID       *string                 `json:"staff_id,omitempty" gorm:"column:staff_id;type:uuid"`
+	ScheduledAt   time.Time               `json:"scheduled_at" gorm:"column:scheduled_at"`
+	DurationMins  int                     `json:"duration_mins" gorm:"column:duration_mins"`
+	Status        enums.AppointmentStatus `json:"status" gorm:"column:status"`
+	BookingOrigin *string                 `json:"booking_origin,omitempty" gorm:"column:booking_origin"`
+	CreatedAt     time.Time               `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided        bool                    `json:"voided" gorm:"column:voided"`
 }
 
 func (Appointment) TableName() string { return "appointments" }
@@ -130,19 +134,19 @@ type CareEpisode struct {
 func (CareEpisode) TableName() string { return "care_episode" }
 
 type Admission struct {
-	ID            int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	PatientID     string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	VisitID       *int64     `json:"visit_id,omitempty" gorm:"column:visit_id"`
-	WardID        int64      `json:"ward_id" gorm:"column:ward_id"`
-	BedID         *int64     `json:"bed_id,omitempty" gorm:"column:bed_id"`
-	DiagnosisID   *int64     `json:"diagnosis_id,omitempty" gorm:"column:diagnosis_id"`
-	AdmissionDate time.Time  `json:"admission_date" gorm:"column:admission_date;autoCreateTime"`
-	DischargeDate *time.Time `json:"discharge_date,omitempty" gorm:"column:discharge_date"`
-	Discharged    bool       `json:"discharged" gorm:"column:discharged"`
-	AdmittedBy    *string    `json:"admitted_by,omitempty" gorm:"column:admitted_by;type:uuid"`
-	PaymentType   string     `json:"payment_type" gorm:"column:payment_type"`
-	CreatedAt     time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	Voided        bool       `json:"voided" gorm:"column:voided"`
+	ID            int64             `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID     string            `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	VisitID       *int64            `json:"visit_id,omitempty" gorm:"column:visit_id"`
+	WardID        int64             `json:"ward_id" gorm:"column:ward_id"`
+	BedID         *int64            `json:"bed_id,omitempty" gorm:"column:bed_id"`
+	DiagnosisID   *int64            `json:"diagnosis_id,omitempty" gorm:"column:diagnosis_id"`
+	AdmissionDate time.Time         `json:"admission_date" gorm:"column:admission_date;autoCreateTime"`
+	DischargeDate *time.Time        `json:"discharge_date,omitempty" gorm:"column:discharge_date"`
+	Discharged    bool              `json:"discharged" gorm:"column:discharged"`
+	AdmittedBy    *string           `json:"admitted_by,omitempty" gorm:"column:admitted_by;type:uuid"`
+	PaymentType   enums.PaymentType `json:"payment_type" gorm:"column:payment_type"`
+	CreatedAt     time.Time         `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided        bool              `json:"voided" gorm:"column:voided"`
 }
 
 func (Admission) TableName() string { return "admissions" }

@@ -1,0 +1,17 @@
+// api.ts — authenticated fetch wrapper for {{.Name}} extension UI.
+// Tabibu passes a short-lived scoped token as ?token= in the WebView URL.
+// Every request to the extension backend must include it.
+
+const params = new URLSearchParams(window.location.search);
+const TOKEN = params.get("token") ?? "";
+
+export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(path, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${TOKEN}`,
+      ...(init?.headers ?? {}),
+    },
+  });
+}

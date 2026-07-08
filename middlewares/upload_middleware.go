@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/logger"
 	"github.com/Nexus-Labs-254/Tabibu-Server/config"
 )
 
@@ -20,6 +21,7 @@ func CheckFileSize(cfg config.StorageConfig) pine.Middleware {
 			}
 			// Check if the file size is exceeds config.MaxUploadSize
 			if file.Size > int64(cfg.MaxUploadSize) {
+				logger.Error("upload: file size exceeds the limit")
 				return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "file size exceeds the limit"})
 			}
 			return next(c)

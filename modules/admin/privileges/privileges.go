@@ -1,7 +1,21 @@
 package privileges
 
+import pkg "github.com/Nexus-Labs-254/Tabibu-Server/pkg/privileges"
+
 const (
 	ManageUsers          = "admin:users:manage"
+	ViewUsers            = "admin:users:view"
 	ManageRoles          = "admin:roles:manage"
+	ViewRoles            = "admin:roles:view"
 	ManageResourceAccess = "admin:resources:manage"
 )
+
+func init() {
+	pkg.Register(
+		pkg.Info{Privilege: ManageUsers, Description: "Create users, reset passwords, activate/deactivate accounts", Module: "admin"},
+		pkg.Info{Privilege: ViewUsers, Description: "List and retrieve user records", Module: "admin"},
+		pkg.Info{Privilege: ManageRoles, Description: "Create roles and manage privilege assignments", Module: "admin"},
+		pkg.Info{Privilege: ViewRoles, Description: "List and retrieve roles and their privileges", Module: "admin"},
+		pkg.Info{Privilege: ManageResourceAccess, Description: "Restrict records and manage per-record access grants", Module: "admin"},
+	)
+}

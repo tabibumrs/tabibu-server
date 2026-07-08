@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/logger"
 	"github.com/Nexus-Labs-254/Tabibu-Server/config"
 	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
 )
@@ -22,21 +23,26 @@ func AuthenticateAPIKey(keys *[]config.APIKeyEntry) pine.Middleware {
 		return func(c *pine.Ctx) error {
 			raw := c.Header("Authorization")
 			if raw == "" {
+				logger.Error("api-key auth: missing Authorization header")
 				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "missing API key"})
 			}
 			key := strings.TrimPrefix(raw, "Bearer ")
 			if key == "" || key == raw {
+				logger.Error("api-key auth: malformed Authorization header")
 				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "malformed Authorization header"})
 			}
 
 			if !isValidAPIKey(key, keys) {
+				logger.Error("api-key auth: invalid API key")
 				return c.Status(http.StatusUnauthorized).JSON(map[string]string{"error": "invalid API key"})
 			}
 
 			// Set super_admin claims so existing RequirePrivilege and
 			// CanAccessResource middleware bypass their checks naturally.
 			c.Locals(claimsKey, auth.Claims{
-				UserID:       "api-key",
+				UserID:       auth.SystemUserID,
+				DepartmentID: 1,
+				RoleID:       1,
 				IsSuperAdmin: true,
 			})
 			return next(c)

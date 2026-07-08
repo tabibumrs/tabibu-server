@@ -1,0 +1,43 @@
+package main
+
+import (
+	"context"
+	"log"
+
+	sdk "github.com/Nexus-Labs-254/tabibu-ext-sdk"
+)
+
+func main() {
+	if err := sdk.Run(&{{.TypeName}}Extension{}); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// {{.TypeName}}Extension implements sdk.Extension.
+type {{.TypeName}}Extension struct{}
+
+// OnStart is called once when the extension is ready. Register HTTP routes here.
+func (e *{{.TypeName}}Extension) OnStart(ctx context.Context, server sdk.Server) error {
+	{{if .HasUI -}}
+	server.Post("/action", e.handleAction)
+	{{end -}}
+	return nil
+}
+
+// OnEvent is called for each event the extension subscribes to (via contributes.events
+// in manifest.toml). The event arrives via the stdio IPC channel — no broker config needed.
+func (e *{{.TypeName}}Extension) OnEvent(ctx context.Context, event sdk.Event) error {
+	return nil
+}
+
+// OnShutdown is called when Tabibu requests a graceful stop. Finish in-flight
+// work and return — the SDK sends drain_done and the process exits 0.
+func (e *{{.TypeName}}Extension) OnShutdown(ctx context.Context) error {
+	return nil
+}
+
+// OnConfigUpdate is called when the extension's config is changed in the
+// Tabibu admin panel. The new values are pushed via the stdio channel.
+func (e *{{.TypeName}}Extension) OnConfigUpdate(ctx context.Context, cfg sdk.Config) error {
+	return nil
+}

@@ -18,6 +18,7 @@ type Module struct {
 	auth      module.AuthDeps
 	jwtSecret string
 	tokenTTL  time.Duration
+	devMode   bool
 }
 
 var _ Service = (*Module)(nil)
@@ -28,24 +29,42 @@ func New(deps module.Deps) *Module {
 		auth:       deps.Auth,
 		jwtSecret:  deps.Auth.JWTSecret,
 		tokenTTL:   deps.Auth.TokenTTL,
+		devMode:    !deps.Dev,
 	}
 }
 
 func (m *Module) Name() string { return "admin" }
 
 func (m *Module) RegisterRoutes(v1 *pine.Group) {
-	h := handlers.New(m.Repository, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail)
+	h := handlers.New(m.Repository, m.auth.RBAC, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.devMode)
 
-	public := v1.Group("/admin")
-	public.Post("/login", h.Login)
-	public.Post("/logout", h.Logout)
+	v1.Post("/account/login", h.Login)
+	v1.Post("/account/logout", h.Logout)
 
-	users := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageUsers))
-	users.Post("/users", h.CreateUser)
+	account := v1.Group("/account", m.auth.Middleware)
+	account.Post("/:id/reset-password", h.ResetPassword)
 
-	roles := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageRoles))
-	roles.Post("/roles/:id/privileges", h.GrantPrivilege)
-	roles.Delete("/roles/:id/privileges/:privilege", h.RevokePrivilege)
+	viewUsers := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ViewUsers))
+	viewUsers.Get("/users", h.ListUsers)
+	viewUsers.Get("/users/:id", h.GetUser)
+	viewUsers.Get("/users/by-email/:email", h.GetUserByEmail)
+
+	manageUsers := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageUsers))
+	manageUsers.Post("/users", h.CreateUser)
+	manageUsers.Post("/users/full", h.CreateUserWithPerson)
+	manageUsers.Put("/users/:id/active", h.SetUserActive)
+
+	viewRoles := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ViewRoles))
+	viewRoles.Get("/roles", h.ListRoles)
+	viewRoles.Get("/roles/:id", h.GetRole)
+	viewRoles.Get("/roles/:id/privileges", h.ListRolePrivileges)
+	viewRoles.Get("/privileges", h.ListAllPrivileges)
+
+	manageRoles := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageRoles))
+	manageRoles.Post("/roles", h.CreateRole)
+	manageRoles.Post("/roles/:id/privileges", h.GrantPrivilege)
+	manageRoles.Post("/roles/:id/privileges/revoke", h.RevokePrivileges)
+	manageRoles.Delete("/roles/:id/privileges/:privilege", h.RevokePrivilege)
 
 	resources := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageResourceAccess))
 	resources.Post("/resources/:table/:id/restrict", h.RestrictResource)
@@ -61,11 +80,26 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 // The same handler functions serve both this and the JWT-gated /v1/admin/...
 // routes with zero code duplication.
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
-	h := handlers.New(m.Repository, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail)
+	h := handlers.New(m.Repository, m.auth.RBAC, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.devMode)
 	g := v1api.Group("/admin")
+
+	g.Get("/users", h.ListUsers)
+	g.Get("/users/:id", h.GetUser)
+	g.Get("/users/by-email/:email", h.GetUserByEmail)
 	g.Post("/users", h.CreateUser)
+	g.Post("/users/full", h.CreateUserWithPerson)
+	g.Post("/users/:id/reset-password", h.ResetPassword)
+	g.Put("/users/:id/active", h.SetUserActive)
+
+	g.Get("/roles", h.ListRoles)
+	g.Get("/roles/:id", h.GetRole)
+	g.Get("/roles/:id/privileges", h.ListRolePrivileges)
+	g.Get("/privileges", h.ListAllPrivileges)
+	g.Post("/roles", h.CreateRole)
 	g.Post("/roles/:id/privileges", h.GrantPrivilege)
+	g.Post("/roles/:id/privileges/revoke", h.RevokePrivileges)
 	g.Delete("/roles/:id/privileges/:privilege", h.RevokePrivilege)
+
 	g.Post("/resources/:table/:id/restrict", h.RestrictResource)
 	g.Delete("/resources/:table/:id/restrict", h.UnrestrictResource)
 	g.Post("/resources/:table/:id/access-grants", h.GrantResourceAccess)

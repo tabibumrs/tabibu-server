@@ -3,6 +3,8 @@ package models
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
 )
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
@@ -19,18 +21,18 @@ type PaymentProvider struct {
 func (PaymentProvider) TableName() string { return "payment_providers" }
 
 type Bill struct {
-	ID           int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	BillNumber   string     `json:"bill_number" gorm:"column:bill_number"`
-	PatientID    string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	VisitID      int64      `json:"visit_id" gorm:"column:visit_id"`
-	Status       string     `json:"status" gorm:"column:status"`
-	TotalAmount  float64    `json:"total_amount" gorm:"column:total_amount"`
-	PaidAmount   float64    `json:"paid_amount" gorm:"column:paid_amount"`
-	WaivedAmount float64    `json:"waived_amount" gorm:"column:waived_amount"`
-	Notes        *string    `json:"notes,omitempty" gorm:"column:notes"`
-	CreatedAt    time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt    *time.Time `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
-	Voided       bool       `json:"voided" gorm:"column:voided"`
+	ID           int64            `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	BillNumber   string           `json:"bill_number" gorm:"column:bill_number"`
+	PatientID    string           `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	VisitID      int64            `json:"visit_id" gorm:"column:visit_id"`
+	Status       enums.BillStatus `json:"status" gorm:"column:status"`
+	TotalAmount  float64          `json:"total_amount" gorm:"column:total_amount"`
+	PaidAmount   float64          `json:"paid_amount" gorm:"column:paid_amount"`
+	WaivedAmount float64          `json:"waived_amount" gorm:"column:waived_amount"`
+	Notes        *string          `json:"notes,omitempty" gorm:"column:notes"`
+	CreatedAt    time.Time        `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt    *time.Time       `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
+	Voided       bool             `json:"voided" gorm:"column:voided"`
 }
 
 func (Bill) TableName() string { return "bills" }

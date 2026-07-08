@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+)
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
 // DB table with no transformation needed (§13 of design.md).
@@ -42,18 +46,18 @@ type FormField struct {
 func (FormField) TableName() string { return "form_fields" }
 
 type FormSubmission struct {
-	ID               int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	FormID           int        `json:"form_id" gorm:"column:form_id"`
-	PatientID        string     `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	EncounterID      *int64     `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
-	Status           string     `json:"status" gorm:"column:status"`
-	SubmittedBy      *string    `json:"submitted_by,omitempty" gorm:"column:submitted_by;type:uuid"`
-	SubmittedAt      *time.Time `json:"submitted_at,omitempty" gorm:"column:submitted_at"`
-	PhysicallySigned bool       `json:"physically_signed" gorm:"column:physically_signed"`
-	PhysicalSignedBy *string    `json:"physical_signed_by,omitempty" gorm:"column:physical_signed_by"`
-	PhysicalSignedAt *time.Time `json:"physical_signed_at,omitempty" gorm:"column:physical_signed_at"`
-	CreatedAt        time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	Voided           bool       `json:"voided" gorm:"column:voided"`
+	ID               int64            `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	FormID           int              `json:"form_id" gorm:"column:form_id"`
+	PatientID        string           `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	EncounterID      *int64           `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
+	Status           enums.FormStatus `json:"status" gorm:"column:status"`
+	SubmittedBy      *string          `json:"submitted_by,omitempty" gorm:"column:submitted_by;type:uuid"`
+	SubmittedAt      *time.Time       `json:"submitted_at,omitempty" gorm:"column:submitted_at"`
+	PhysicallySigned bool             `json:"physically_signed" gorm:"column:physically_signed"`
+	PhysicalSignedBy *string          `json:"physical_signed_by,omitempty" gorm:"column:physical_signed_by"`
+	PhysicalSignedAt *time.Time       `json:"physical_signed_at,omitempty" gorm:"column:physical_signed_at"`
+	CreatedAt        time.Time        `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	Voided           bool             `json:"voided" gorm:"column:voided"`
 }
 
 func (FormSubmission) TableName() string { return "form_submissions" }

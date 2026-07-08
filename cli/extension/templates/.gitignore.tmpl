@@ -1,0 +1,16 @@
+# Compiled binaries
+bin/
+*.tabibu
+
+# Extension runtime data (logs, config, api key)
+data/
+logs/
+
+# Vite build output and dependencies
+{{if .HasUI -}}
+ui/dist/
+ui/node_modules/
+{{end -}}
+
+# Local environment overrides — never commit secrets
+.env

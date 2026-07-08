@@ -58,7 +58,7 @@ twilio_from = ""
 # TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN must be in env vars.
 
 [push]
-# provider: expo
+# provider: expo (push tokens are stored per-device in the DB — no server key required)
 provider = "expo"
 
 [offline]
