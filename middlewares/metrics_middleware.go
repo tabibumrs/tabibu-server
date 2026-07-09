@@ -22,7 +22,7 @@ func Metrics() pine.Middleware {
 			start := time.Now()
 			err := next(c)
 
-			route := metrics.NormalizeRoute(path)
+			route := c.RoutePath()
 			status := strconv.Itoa(c.Response.StatusCode())
 			elapsed := time.Since(start).Seconds()
 

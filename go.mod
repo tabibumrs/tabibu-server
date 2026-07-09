@@ -3,7 +3,7 @@ module github.com/Nexus-Labs-254/Tabibu-Server
 go 1.25.1
 
 require (
-	github.com/BryanMwangi/pine v1.1.8
+	github.com/BryanMwangi/pine v1.1.9-0.20260709003209-c45385380932
 	github.com/BurntSushi/toml v1.6.0
 	github.com/ThreeDotsLabs/watermill v1.5.2
 	github.com/ThreeDotsLabs/watermill-sqlite/wmsqlitemodernc v0.1.2
