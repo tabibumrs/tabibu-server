@@ -41,7 +41,7 @@ func installCmd() *cobra.Command {
 
 			resp, err := client.Do(http.MethodPost, "/extensions", map[string]string{
 				"source": source,
-			})
+			}, cmd.Context())
 			if err != nil {
 				return err
 			}

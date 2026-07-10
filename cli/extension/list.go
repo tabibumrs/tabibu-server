@@ -34,7 +34,7 @@ func listCmd() *cobra.Command {
 				}
 			}
 
-			resp, err := client.Do(http.MethodGet, path, nil)
+			resp, err := client.Do(http.MethodGet, path, nil, cmd.Context())
 			if err != nil {
 				return err
 			}

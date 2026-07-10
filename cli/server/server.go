@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/BryanMwangi/pine/logger"
 	"github.com/Nexus-Labs-254/Tabibu-Server/cli"
 	"github.com/Nexus-Labs-254/Tabibu-Server/config"
 	"github.com/spf13/cobra"
@@ -17,16 +18,16 @@ import (
 
 // RunFn is the signature of cmd/server.Run, injected so this package has no
 // import of cmd/ — the dependency runs one way (cmd → cli/server).
-type RunFn func(ctx context.Context, cfg *config.Config) error
+type RunFn func(ctx context.Context, cfg *config.Config, ready chan struct{}) error
 
 // Cmd returns the `tabibu server` subtree.
-func Cmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
+func Cmd(runFn RunFn, cfgFn func() *config.Config, ready chan struct{}) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "server",
 		Short: "Manage the Tabibu HTTP server",
 	}
 	cmd.AddCommand(
-		startCmd(runFn, cfgFn),
+		startCmd(runFn, cfgFn, ready),
 		statusCmd(cfgFn),
 		stopCmd(cfgFn),
 		restartCmd(cfgFn),
@@ -34,7 +35,7 @@ func Cmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
 	return cmd
 }
 
-func startCmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
+func startCmd(runFn RunFn, cfgFn func() *config.Config, ready chan struct{}) *cobra.Command {
 	var extDevDirs []string
 
 	cmd := &cobra.Command{
@@ -42,13 +43,21 @@ func startCmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
 		Short: "Start the Tabibu HTTP server",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg := cfgFn()
+			// Spinner stops when server is ready.
+			stopSpinner := cli.StartSpinner("Starting server...")
+
+			go func() {
+				<-ready
+				stopSpinner()
+				logger.Success("Server started on port " + cfg.Server.Port)
+			}()
 			// Merge --ext-dev-dir flag values into config so extension.New()
 			// sees them during module initialisation.
 			if len(extDevDirs) > 0 {
 				cfg.Extension.DevPaths = append(cfg.Extension.DevPaths, extDevDirs...)
 			}
 			for {
-				err := safeRun(cmd.Context(), cfg, runFn)
+				err := safeRun(cmd.Context(), cfg, ready, runFn)
 				if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 					return nil
 				}
@@ -78,13 +87,13 @@ func (e *panicErr) Error() string {
 	return fmt.Sprintf("panic: %v\n%s", e.cause, e.stack)
 }
 
-func safeRun(ctx context.Context, cfg *config.Config, fn RunFn) (err error) {
+func safeRun(ctx context.Context, cfg *config.Config, ready chan struct{}, fn RunFn) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = &panicErr{cause: r, stack: debug.Stack()}
 		}
 	}()
-	return fn(ctx, cfg)
+	return fn(ctx, cfg, ready)
 }
 
 func statusCmd(localCfg func() *config.Config) *cobra.Command {
@@ -106,12 +115,18 @@ With --server, checks a named or ad-hoc remote server:
 				return err
 			}
 
-			httpClient := &http.Client{Timeout: 5 * time.Second}
-			resp, err := httpClient.Get(client.BaseURL + "/health")
+			stopSpinner := cli.StartSpinner("Checking server health...")
+			req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, client.BaseURL+"/health", nil)
+			if err != nil {
+				return fmt.Errorf("server status: %w", err)
+			}
+			httpclient := &http.Client{Timeout: 30 * time.Second}
+			resp, err := httpclient.Do(req)
 			if err != nil {
 				fmt.Fprintf(cmd.OutOrStdout(), "✗  %s  unreachable (%v)\n", client.BaseURL, err)
 				return nil
 			}
+			stopSpinner()
 			defer resp.Body.Close()
 
 			body, _ := io.ReadAll(resp.Body)
@@ -125,7 +140,7 @@ With --server, checks a named or ad-hoc remote server:
 			if resp.StatusCode != http.StatusOK {
 				tag = "✗"
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s  %s  [%s]\n", tag, client.BaseURL, status)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s %s  [%s]\n", tag, client.BaseURL, status)
 			return nil
 		},
 	}
@@ -146,7 +161,7 @@ Requires an API key (--api-key or configured in ~/.tabibu-cli.toml).`,
 			if client.APIKey == "" {
 				return fmt.Errorf("server stop requires an API key — use --api-key or configure one in ~/.tabibu-cli.toml")
 			}
-			resp, err := client.Do(http.MethodPost, "/server/stop", nil)
+			resp, err := client.Do(http.MethodPost, "/server/stop", nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("server stop: %w", err)
 			}
@@ -172,7 +187,7 @@ Requires an API key.`,
 			if client.APIKey == "" {
 				return fmt.Errorf("server restart requires an API key — use --api-key or configure one in ~/.tabibu-cli.toml")
 			}
-			resp, err := client.Do(http.MethodPost, "/server/restart", nil)
+			resp, err := client.Do(http.MethodPost, "/server/restart", nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("server restart: %w", err)
 			}

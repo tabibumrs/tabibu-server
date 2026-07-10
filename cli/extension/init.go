@@ -205,7 +205,7 @@ func scaffold(data tmplData, outDir string) error {
 		return err
 	}
 
-	fmt.Printf("\nDone! Extension scaffolded in %s\n", outDir)
+	fmt.Printf("\nDone! New extension created in %s\n", outDir)
 	fmt.Printf("Next: cd %s && go mod tidy\n", outDir)
 	return nil
 }

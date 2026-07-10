@@ -17,7 +17,7 @@ func reloadCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodPost, "/extensions/"+args[0]+"/reload", nil)
+			resp, err := client.Do(http.MethodPost, "/extensions/"+args[0]+"/reload", nil, cmd.Context())
 			if err != nil {
 				return err
 			}

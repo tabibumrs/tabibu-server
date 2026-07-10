@@ -17,7 +17,7 @@ func updateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodPost, "/extensions/"+args[0]+"/update", nil)
+			resp, err := client.Do(http.MethodPost, "/extensions/"+args[0]+"/update", nil, cmd.Context())
 			if err != nil {
 				return err
 			}

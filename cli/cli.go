@@ -6,11 +6,13 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -75,7 +77,7 @@ type APIClient struct {
 	APIKey  string
 }
 
-func (c *APIClient) Do(method, path string, body any) (*http.Response, error) {
+func (c *APIClient) Do(method, path string, body any, ctx context.Context) (*http.Response, error) {
 	var buf *bytes.Buffer
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -88,20 +90,20 @@ func (c *APIClient) Do(method, path string, body any) (*http.Response, error) {
 	var req *http.Request
 	var err error
 	if buf != nil {
-		req, err = http.NewRequest(method, c.BaseURL+"/v1/api"+path, buf)
+		req, err = http.NewRequestWithContext(ctx, method, c.BaseURL+"/v1/api"+path, buf)
 		if err == nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
 	} else {
-		req, err = http.NewRequest(method, c.BaseURL+"/v1/api"+path, nil)
+		req, err = http.NewRequestWithContext(ctx, method, c.BaseURL+"/v1/api"+path, nil)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("cli: build request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 
-	stopSpinner := startSpinner()
-	client := &http.Client{Timeout: 15 * time.Second}
+	stopSpinner := StartSpinner()
+	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	stopSpinner()
 
@@ -111,31 +113,38 @@ func (c *APIClient) Do(method, path string, body any) (*http.Response, error) {
 	return resp, nil
 }
 
-// startSpinner starts a Braille spinner on stderr and returns a stop function.
+// StartSpinner starts a Braille spinner on stderr and returns a stop function.
 // The stop function blocks until the spinner goroutine has cleared the line.
 // No-ops when stderr is not a TTY (e.g. piped output, CI).
-func startSpinner() func() {
+func StartSpinner(text ...string) func() {
 	if !isatty.IsTerminal(os.Stderr.Fd()) {
 		return func() {}
 	}
+
+	msg := strings.Join(text, " ")
 	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
 	done := make(chan struct{})
 	var wg sync.WaitGroup
+
 	wg.Go(func() {
 		t := time.NewTicker(80 * time.Millisecond)
 		defer t.Stop()
+
 		i := 0
 		for {
 			select {
 			case <-done:
-				fmt.Fprint(os.Stderr, "\r\033[K")
+				fmt.Fprintf(os.Stderr, "\r\033[K✓ %s\n", msg)
 				return
+
 			case <-t.C:
-				fmt.Fprintf(os.Stderr, "\r%s", frames[i%len(frames)])
+				fmt.Fprintf(os.Stderr, "\r%s %s", frames[i%len(frames)], msg)
 				i++
 			}
 		}
 	})
+
 	return func() {
 		close(done)
 		wg.Wait()

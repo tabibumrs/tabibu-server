@@ -35,7 +35,7 @@ func rolesCreateCmd() *cobra.Command {
 				"group":       group,
 				"description": description,
 			}
-			resp, err := client.Do(http.MethodPost, "/admin/roles", body)
+			resp, err := client.Do(http.MethodPost, "/admin/roles", body, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("roles create: %w", err)
 			}
@@ -60,7 +60,7 @@ func rolesListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodGet, "/admin/roles", nil)
+			resp, err := client.Do(http.MethodGet, "/admin/roles", nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("roles list: %w", err)
 			}
@@ -80,7 +80,7 @@ func rolesGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodGet, "/admin/roles/"+args[0], nil)
+			resp, err := client.Do(http.MethodGet, "/admin/roles/"+args[0], nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("roles get: %w", err)
 			}

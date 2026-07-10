@@ -33,7 +33,7 @@ func resourceRestrictCmd() *cobra.Command {
 				return err
 			}
 			resp, err := client.Do(http.MethodPost,
-				fmt.Sprintf("/admin/resources/%s/%s/restrict", table, id), nil)
+				fmt.Sprintf("/admin/resources/%s/%s/restrict", table, id), nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("resource restrict: %w", err)
 			}
@@ -59,7 +59,7 @@ func resourceUnrestrictCmd() *cobra.Command {
 				return err
 			}
 			resp, err := client.Do(http.MethodDelete,
-				fmt.Sprintf("/admin/resources/%s/%s/restrict", table, id), nil)
+				fmt.Sprintf("/admin/resources/%s/%s/restrict", table, id), nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("resource unrestrict: %w", err)
 			}
@@ -86,7 +86,7 @@ func resourceGrantAccessCmd() *cobra.Command {
 			}
 			body := map[string]string{"user_id": userID}
 			resp, err := client.Do(http.MethodPost,
-				fmt.Sprintf("/admin/resources/%s/%s/access-grants", table, id), body)
+				fmt.Sprintf("/admin/resources/%s/%s/access-grants", table, id), body, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("resource grant-access: %w", err)
 			}
@@ -114,7 +114,7 @@ func resourceRevokeAccessCmd() *cobra.Command {
 				return err
 			}
 			resp, err := client.Do(http.MethodDelete,
-				fmt.Sprintf("/admin/resources/%s/%s/access-grants/%s", table, id, userID), nil)
+				fmt.Sprintf("/admin/resources/%s/%s/access-grants/%s", table, id, userID), nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("resource revoke-access: %w", err)
 			}

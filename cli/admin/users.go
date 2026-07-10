@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -40,7 +41,7 @@ func addUserLookupFlags(cmd *cobra.Command, username, email *string) {
 // otherwise resolves --username or --email via the by-username/by-email
 // lookup routes. --username takes priority when both are set, to avoid
 // undefined behavior from conflicting flags.
-func resolveUserID(client *cli.APIClient, id, username, email string) (string, error) {
+func resolveUserID(client *cli.APIClient, id, username, email string, ctx context.Context) (string, error) {
 	if id != "" {
 		return id, nil
 	}
@@ -58,7 +59,7 @@ func resolveUserID(client *cli.APIClient, id, username, email string) (string, e
 		return "", fmt.Errorf("provide <id>, --username, or --email")
 	}
 
-	resp, err := client.Do(http.MethodGet, path, nil)
+	resp, err := client.Do(http.MethodGet, path, nil, ctx)
 	if err != nil {
 		return "", fmt.Errorf("resolve user: %w", err)
 	}
@@ -119,7 +120,7 @@ func usersCreateCmd() *cobra.Command {
 				"role_id":       roleID,
 				"department_id": departmentID,
 			}
-			resp, err := client.Do(http.MethodPost, "/admin/users/full", body)
+			resp, err := client.Do(http.MethodPost, "/admin/users/full", body, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users create: %w", err)
 			}
@@ -167,7 +168,7 @@ func usersListCmd() *cobra.Command {
 			if roleID != 0 {
 				path += sep + "role=" + fmt.Sprint(roleID)
 			}
-			resp, err := client.Do(http.MethodGet, path, nil)
+			resp, err := client.Do(http.MethodGet, path, nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users list: %w", err)
 			}
@@ -195,11 +196,11 @@ func usersGetCmd() *cobra.Command {
 			if len(args) > 0 {
 				id = args[0]
 			}
-			id, err = resolveUserID(client, id, username, email)
+			id, err = resolveUserID(client, id, username, email, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users get: %w", err)
 			}
-			resp, err := client.Do(http.MethodGet, "/admin/users/"+id, nil)
+			resp, err := client.Do(http.MethodGet, "/admin/users/"+id, nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users get: %w", err)
 			}
@@ -221,7 +222,7 @@ func usersGetByEmailCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodGet, "/admin/users/by-email/"+email, nil)
+			resp, err := client.Do(http.MethodGet, "/admin/users/by-email/"+email, nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users get-by-email: %w", err)
 			}
@@ -249,12 +250,12 @@ func usersResetPasswordCmd() *cobra.Command {
 			if len(args) > 0 {
 				id = args[0]
 			}
-			id, err = resolveUserID(client, id, username, email)
+			id, err = resolveUserID(client, id, username, email, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users reset-password: %w", err)
 			}
 			body := map[string]string{"password": password}
-			resp, err := client.Do(http.MethodPost, "/admin/users/"+id+"/reset-password", body)
+			resp, err := client.Do(http.MethodPost, "/admin/users/"+id+"/reset-password", body, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users reset-password: %w", err)
 			}
@@ -283,11 +284,11 @@ func usersUnlockCmd() *cobra.Command {
 			if len(args) > 0 {
 				id = args[0]
 			}
-			id, err = resolveUserID(client, id, username, email)
+			id, err = resolveUserID(client, id, username, email, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users unlock: %w", err)
 			}
-			resp, err := client.Do(http.MethodPost, "/admin/users/"+id+"/unlock", nil)
+			resp, err := client.Do(http.MethodPost, "/admin/users/"+id+"/unlock", nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users unlock: %w", err)
 			}
@@ -314,11 +315,11 @@ func usersActivateCmd() *cobra.Command {
 			if len(args) > 0 {
 				id = args[0]
 			}
-			id, err = resolveUserID(client, id, username, email)
+			id, err = resolveUserID(client, id, username, email, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users activate: %w", err)
 			}
-			resp, err := client.Do(http.MethodPut, "/admin/users/"+id+"/active", map[string]bool{"active": true})
+			resp, err := client.Do(http.MethodPut, "/admin/users/"+id+"/active", map[string]bool{"active": true}, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users activate: %w", err)
 			}
@@ -345,11 +346,11 @@ func usersDeactivateCmd() *cobra.Command {
 			if len(args) > 0 {
 				id = args[0]
 			}
-			id, err = resolveUserID(client, id, username, email)
+			id, err = resolveUserID(client, id, username, email, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users deactivate: %w", err)
 			}
-			resp, err := client.Do(http.MethodPut, "/admin/users/"+id+"/active", map[string]bool{"active": false})
+			resp, err := client.Do(http.MethodPut, "/admin/users/"+id+"/active", map[string]bool{"active": false}, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users deactivate: %w", err)
 			}

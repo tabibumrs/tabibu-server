@@ -51,7 +51,7 @@ func patientsRegisterCmd() *cobra.Command {
 				"primary_phone":       phone,
 				"email":               email,
 			}
-			resp, err := client.Do(http.MethodPost, "/patients/", body)
+			resp, err := client.Do(http.MethodPost, "/patients/", body, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("patients register: %w", err)
 			}
@@ -91,7 +91,7 @@ func patientsListCmd() *cobra.Command {
 			if query != "" {
 				path += "?query=" + query
 			}
-			resp, err := client.Do(http.MethodGet, path, nil)
+			resp, err := client.Do(http.MethodGet, path, nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("patients list: %w", err)
 			}
@@ -113,7 +113,7 @@ func patientsGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodGet, "/patients/"+args[0], nil)
+			resp, err := client.Do(http.MethodGet, "/patients/"+args[0], nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("patients get: %w", err)
 			}
@@ -122,4 +122,3 @@ func patientsGetCmd() *cobra.Command {
 		},
 	}
 }
-

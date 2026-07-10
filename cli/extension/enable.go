@@ -49,7 +49,7 @@ func setEnabledRunE(enabled bool) func(cmd *cobra.Command, args []string) error 
 		if err != nil {
 			return err
 		}
-		resp, err := client.Do(http.MethodPut, "/extensions/"+args[0]+"/enabled", map[string]bool{"enabled": enabled})
+		resp, err := client.Do(http.MethodPut, "/extensions/"+args[0]+"/enabled", map[string]bool{"enabled": enabled}, cmd.Context())
 		if err != nil {
 			return err
 		}

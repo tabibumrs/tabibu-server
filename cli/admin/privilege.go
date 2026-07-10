@@ -48,7 +48,7 @@ Named policies: SystemAdministrator, Clinician, Receptionist, ReadOnly`,
 				"privileges": []string{},
 				"policy":     policy,
 			}
-			resp, err := client.Do(http.MethodPost, fmt.Sprintf("/admin/roles/%d/privileges", roleID), body)
+			resp, err := client.Do(http.MethodPost, fmt.Sprintf("/admin/roles/%d/privileges", roleID), body, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("privilege grant: %w", err)
 			}
@@ -75,7 +75,7 @@ func privilegeRevokeCmd() *cobra.Command {
 				return err
 			}
 			resp, err := client.Do(http.MethodDelete,
-				fmt.Sprintf("/admin/roles/%d/privileges/%s", roleID, privilege), nil)
+				fmt.Sprintf("/admin/roles/%d/privileges/%s", roleID, privilege), nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("privilege revoke: %w", err)
 			}
@@ -106,7 +106,7 @@ func privilegeRevokeBatchCmd() *cobra.Command {
 				"policy":     policy,
 			}
 			resp, err := client.Do(http.MethodPost,
-				fmt.Sprintf("/admin/roles/%d/privileges/revoke", roleID), body)
+				fmt.Sprintf("/admin/roles/%d/privileges/revoke", roleID), body, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("privilege revoke-policy: %w", err)
 			}
@@ -137,7 +137,7 @@ func privilegeListCmd() *cobra.Command {
 			} else {
 				path = "/admin/privileges"
 			}
-			resp, err := client.Do(http.MethodGet, path, nil)
+			resp, err := client.Do(http.MethodGet, path, nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("privilege list: %w", err)
 			}
@@ -158,7 +158,7 @@ func privilegeListPoliciesCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodGet, "/admin/privileges", nil)
+			resp, err := client.Do(http.MethodGet, "/admin/privileges", nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("privilege list-policies: %w", err)
 			}

@@ -50,9 +50,10 @@ Run 'tabibu help' to see all available management commands.`,
 	}
 
 	cfgPtr := func() *config.Config { return cfg }
+	ready := make(chan struct{})
 
 	root.AddCommand(
-		cliserver.Cmd(Run, cfgPtr),
+		cliserver.Cmd(Run, cfgPtr, ready),
 		cliconfig.Cmd(&cfgFile),
 		cliapikey.Cmd(&cfgFile, cfgPtr),
 		cliadmin.Cmd(),

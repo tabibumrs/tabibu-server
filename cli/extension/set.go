@@ -35,7 +35,7 @@ func setCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodPut, "/extensions/"+name+"/config", json.RawMessage(raw))
+			resp, err := client.Do(http.MethodPut, "/extensions/"+name+"/config", json.RawMessage(raw), cmd.Context())
 			if err != nil {
 				return err
 			}

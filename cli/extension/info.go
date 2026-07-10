@@ -18,7 +18,7 @@ func infoCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodGet, "/extensions/"+args[0], nil)
+			resp, err := client.Do(http.MethodGet, "/extensions/"+args[0], nil, cmd.Context())
 			if err != nil {
 				return err
 			}

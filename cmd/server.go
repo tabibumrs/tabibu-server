@@ -60,7 +60,7 @@ import (
 // the CLI's `tabibu server start` command. The config is loaded once before
 // Run is called; viper.WatchConfig() inside Run handles hot-reload of settings
 // that don't require a full restart (api_keys, super_admin_email, allowed_origin).
-func Run(ctx context.Context, cfg *config.Config) error {
+func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	logger.Init(cfg.Server.LogLocation+"tabibu-server.log", 1000)
 	// Structured request-access log — separate JSON file from Pine's own
 	// unstructured tabibu-server.log (different format, different purpose).
@@ -289,7 +289,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 	ch := make(chan error, 1)
 	go func() {
-		logger.Success("Server started on port " + cfg.Server.Port)
+		close(ready)
 		ch <- app.Start(":" + cfg.Server.Port)
 	}()
 

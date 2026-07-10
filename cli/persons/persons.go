@@ -37,16 +37,16 @@ func personsCreateCmd() *cobra.Command {
 				return fmt.Errorf("persons create requires an API key — use --api-key or configure in ~/.tabibu-cli.toml")
 			}
 			body := map[string]any{
-				"given_name":  givenName,
-				"family_name": familyName,
-				"sex":         sex,
-				"salutation":  salutation,
-				"middle_name": middleName,
-				"email":       email,
+				"given_name":    givenName,
+				"family_name":   familyName,
+				"sex":           sex,
+				"salutation":    salutation,
+				"middle_name":   middleName,
+				"email":         email,
 				"primary_phone": phone,
-				"birthdate":   birthdate,
+				"birthdate":     birthdate,
 			}
-			resp, err := client.Do(http.MethodPost, "/persons/", body)
+			resp, err := client.Do(http.MethodPost, "/persons/", body, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("persons create: %w", err)
 			}
@@ -82,7 +82,7 @@ func personsListCmd() *cobra.Command {
 			if query != "" {
 				path += "?query=" + query
 			}
-			resp, err := client.Do(http.MethodGet, path, nil)
+			resp, err := client.Do(http.MethodGet, path, nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("persons list: %w", err)
 			}
@@ -104,7 +104,7 @@ func personsGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := client.Do(http.MethodGet, "/persons/"+args[0], nil)
+			resp, err := client.Do(http.MethodGet, "/persons/"+args[0], nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("persons get: %w", err)
 			}
@@ -113,4 +113,3 @@ func personsGetCmd() *cobra.Command {
 		},
 	}
 }
-
