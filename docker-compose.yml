@@ -1,7 +1,6 @@
 version: "3.9"
 
 services:
-
   # ── 1. Database ────────────────────────────────────────────────────────────────
   # Remove if you are pointing at an external Postgres instance.
 
@@ -101,7 +100,7 @@ services:
       # These differ from the default tabibu.toml values and point into the
       # persistent data volume so logs and uploads survive container restarts.
       TABIBU_SERVER_LOG_LOCATION: /var/log/tabibu/
-      TABIBU_OFFLINE_STORAGE_DIR: /var/lib/tabibu/offline-uploads/
+      TABIBU_OFFLINE_STORAGE_DIR: /var/lib/tabibu/uploads/
       TABIBU_DATABASE_SQLITE_PATH: /var/lib/tabibu/tabibu.db
 
       # Super-admin email — required; set before first start.

@@ -21,13 +21,13 @@ import (
 type RunFn func(ctx context.Context, cfg *config.Config, ready chan struct{}) error
 
 // Cmd returns the `tabibu server` subtree.
-func Cmd(runFn RunFn, cfgFn func() *config.Config, ready chan struct{}) *cobra.Command {
+func Cmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "server",
 		Short: "Manage the Tabibu HTTP server",
 	}
 	cmd.AddCommand(
-		startCmd(runFn, cfgFn, ready),
+		startCmd(runFn, cfgFn),
 		statusCmd(cfgFn),
 		stopCmd(cfgFn),
 		restartCmd(cfgFn),
@@ -35,7 +35,7 @@ func Cmd(runFn RunFn, cfgFn func() *config.Config, ready chan struct{}) *cobra.C
 	return cmd
 }
 
-func startCmd(runFn RunFn, cfgFn func() *config.Config, ready chan struct{}) *cobra.Command {
+func startCmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
 	var extDevDirs []string
 
 	cmd := &cobra.Command{
@@ -43,20 +43,30 @@ func startCmd(runFn RunFn, cfgFn func() *config.Config, ready chan struct{}) *co
 		Short: "Start the Tabibu HTTP server",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg := cfgFn()
-			// Spinner stops when server is ready.
-			stopSpinner := cli.StartSpinner("Starting server...")
-
-			go func() {
-				<-ready
-				stopSpinner()
-				logger.Success("Server started on port " + cfg.Server.Port)
-			}()
 			// Merge --ext-dev-dir flag values into config so extension.New()
 			// sees them during module initialisation.
 			if len(extDevDirs) > 0 {
 				cfg.Extension.DevPaths = append(cfg.Extension.DevPaths, extDevDirs...)
 			}
 			for {
+				// A fresh channel per attempt: cmd/server.go's Run() closes
+				// the channel it's given unconditionally on every successful
+				// start. Reusing one channel across retries would mean a
+				// panic occurring *after* a successful start (i.e. after its
+				// close) crashes the whole process on the retry's second
+				// close — exactly defeating this loop's reason to exist.
+				ready := make(chan struct{})
+				stopSpinner := cli.StartSpinner("Starting server...")
+				go func() {
+					select {
+					case <-ready:
+						stopSpinner()
+						logger.Success("Server started on port " + cfg.Server.Port)
+					case <-cmd.Context().Done():
+						stopSpinner()
+					}
+				}()
+
 				err := safeRun(cmd.Context(), cfg, ready, runFn)
 				if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 					return nil
@@ -118,15 +128,16 @@ With --server, checks a named or ad-hoc remote server:
 			stopSpinner := cli.StartSpinner("Checking server health...")
 			req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, client.BaseURL+"/health", nil)
 			if err != nil {
+				stopSpinner()
 				return fmt.Errorf("server status: %w", err)
 			}
 			httpclient := &http.Client{Timeout: 30 * time.Second}
 			resp, err := httpclient.Do(req)
+			stopSpinner() // stop before printing either outcome — never leave it running
 			if err != nil {
 				fmt.Fprintf(cmd.OutOrStdout(), "✗  %s  unreachable (%v)\n", client.BaseURL, err)
 				return nil
 			}
-			stopSpinner()
 			defer resp.Body.Close()
 
 			body, _ := io.ReadAll(resp.Body)
