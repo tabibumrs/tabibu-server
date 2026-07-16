@@ -72,6 +72,6 @@ PORT=9090 go run .
 ## Building
 
 ```bash
-go build -o tabibu-server .
-./tabibu-server
+go build -o tabibu .
+./tabibu
 ```
