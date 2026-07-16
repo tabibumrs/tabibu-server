@@ -39,7 +39,7 @@ Modules communicate via a shared message broker — never by direct import of co
 ## 2. Directory layout
 
 ```
-Tabibu-Server/
+tabibu-server/
 ├── main.go                    entry point — signal context → cmd.Execute(ctx)
 ├── tabibu-example.toml        documented example for tabibu.toml
 ├── cmd/
@@ -503,21 +503,21 @@ field is always redundant and must not be written.
 
 ## 12. What lives where (quick reference)
 
-| Question                         | Answer                                                                                                                                                             |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Where are domain types?          | `modules/<name>/models/`                                                                                                                                           |
-| Where are DB operations?         | `modules/<name>/repo/`                                                                                                                                             |
-| Where are GORM models?           | On the domain struct in `models/` if it's 1:1 with a table (§7); in `modules/<name>/repo/models.go` (exported) only if the domain type is a cross-table projection |
-| Where are topic strings?         | `modules/<name>/messaging/constants.go` in the **publishing** module                                                                                               |
-| Where are event payloads?        | `modules/<name>/messaging/events.go` in the **publishing** module                                                                                                  |
-| Where are privilege constants?   | `modules/<name>/privileges/privileges.go` in the owning module                                                                                                     |
+| Question                         | Answer                                                                                                                                                                                      |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where are domain types?          | `modules/<name>/models/`                                                                                                                                                                    |
+| Where are DB operations?         | `modules/<name>/repo/`                                                                                                                                                                      |
+| Where are GORM models?           | On the domain struct in `models/` if it's 1:1 with a table (§7); in `modules/<name>/repo/models.go` (exported) only if the domain type is a cross-table projection                          |
+| Where are topic strings?         | `modules/<name>/messaging/constants.go` in the **publishing** module                                                                                                                        |
+| Where are event payloads?        | `modules/<name>/messaging/events.go` in the **publishing** module                                                                                                                           |
+| Where are privilege constants?   | `modules/<name>/privileges/privileges.go` in the owning module                                                                                                                              |
 | How do I return an error?        | `h.Error(c, apierr.CodeX)` / `apierr.Error(c, apierr.CodeX)`, add `err` as a trailing arg for internal errors (§8) — never an inline `map[string]string{"error": ...}` or a literal message |
-| Where do I add a provider?       | `pkg/<pkg>/providers/<name>/` + a case in `cmd/server.go`                                                                                                          |
-| Where do I add a config setting? | `config/config.go` (Viper key + default) + `tabibu-example.toml`                                                                                                   |
-| Where is the module registered?  | `mods` slice in `cmd/server.go`                                                                                                                                    |
-| Where are CLI subcommands?       | `cli/<command>.go` — never in `cmd/`                                                                                                                               |
-| Where is cross-module wiring?    | `cmd/server.go` only                                                                                                                                               |
-| Where is the Cobra root?         | `cmd/cmd.go` — entry point, no server logic                                                                                                                        |
+| Where do I add a provider?       | `pkg/<pkg>/providers/<name>/` + a case in `cmd/server.go`                                                                                                                                   |
+| Where do I add a config setting? | `config/config.go` (Viper key + default) + `tabibu-example.toml`                                                                                                                            |
+| Where is the module registered?  | `mods` slice in `cmd/server.go`                                                                                                                                                             |
+| Where are CLI subcommands?       | `cli/<command>.go` — never in `cmd/`                                                                                                                                                        |
+| Where is cross-module wiring?    | `cmd/server.go` only                                                                                                                                                                        |
+| Where is the Cobra root?         | `cmd/cmd.go` — entry point, no server logic                                                                                                                                                 |
 
 ---
 
@@ -1244,22 +1244,22 @@ stdout (Extension → Runtime). Each message is a single JSON line terminated by
 
 #### Runtime → Extension message types
 
-| `type`          | Payload struct          | Description                                                      |
-| --------------- | ----------------------- | ---------------------------------------------------------------- |
-| `event`         | `EventPayload`          | A broker event the extension subscribed to in its manifest       |
-| `action_invoke` | `ActionInvokePayload`   | A user triggered one of the extension's contributed actions      |
-| `config_update` | `ConfigUpdatePayload`   | Admin updated the extension's config via `PUT /config`           |
-| `shutdown`      | `ShutdownPayload`       | Graceful stop — drain within `grace_seconds`, then send drain_done |
+| `type`          | Payload struct        | Description                                                        |
+| --------------- | --------------------- | ------------------------------------------------------------------ |
+| `event`         | `EventPayload`        | A broker event the extension subscribed to in its manifest         |
+| `action_invoke` | `ActionInvokePayload` | A user triggered one of the extension's contributed actions        |
+| `config_update` | `ConfigUpdatePayload` | Admin updated the extension's config via `PUT /config`             |
+| `shutdown`      | `ShutdownPayload`     | Graceful stop — drain within `grace_seconds`, then send drain_done |
 
 #### Extension → Runtime message types
 
-| `type`        | Payload struct         | Description                                                    |
-| ------------- | ---------------------- | -------------------------------------------------------------- |
-| `service_req` | `ServiceReqPayload`    | Extension requests a Tabibu domain service call                |
-| `service_res` | `ServiceResPayload`    | (not sent by extension — this is the runtime's reply)          |
-| `action_res`  | `ActionResPayload`     | Extension's result for an `action_invoke`                      |
-| `heartbeat`   | `HeartbeatPayload`     | Sent by extension periodically; first heartbeat triggers cap registration |
-| `drain_done`  | —                      | Extension has drained its work and is ready to exit            |
+| `type`        | Payload struct      | Description                                                               |
+| ------------- | ------------------- | ------------------------------------------------------------------------- |
+| `service_req` | `ServiceReqPayload` | Extension requests a Tabibu domain service call                           |
+| `service_res` | `ServiceResPayload` | (not sent by extension — this is the runtime's reply)                     |
+| `action_res`  | `ActionResPayload`  | Extension's result for an `action_invoke`                                 |
+| `heartbeat`   | `HeartbeatPayload`  | Sent by extension periodically; first heartbeat triggers cap registration |
+| `drain_done`  | —                   | Extension has drained its work and is ready to exit                       |
 
 Messages carry an `id` field for correlating `service_req` ↔ `service_res` and
 `action_invoke` ↔ `action_res`. Fire-and-forget messages (events, heartbeats) omit `id`.
@@ -1389,11 +1389,13 @@ module writes its own per-endpoint pagination wrapper:
 
 ```json
 {
-  "data": [ { "...": "..." } ],
+  "data": [{ "...": "..." }],
   "options": {
     "meta": { "page": 1, "per_page": 20, "total": 143, "total_pages": 8 },
-    "sort_fields": [ { "field": "created_at", "label": "Registration date" } ],
-    "filters": [ { "field": "query", "type": "string", "label": "Search by name or phone" } ]
+    "sort_fields": [{ "field": "created_at", "label": "Registration date" }],
+    "filters": [
+      { "field": "query", "type": "string", "label": "Search by name or phone" }
+    ]
   }
 }
 ```
@@ -1447,7 +1449,7 @@ ListX(ctx context.Context, filters models.ListFilters, p listquery.Params) (list
 - **An internal (non-HTTP) caller that needs every row**, not one page — e.g.
   `clinical.RecordVitals` validating against the full Vital Signs set, or the extension
   supervisor's startup sweep — constructs `listquery.Params{Page: listquery.DefaultPage,
-  PerPage: listquery.MaxPerPage, ...}` explicitly rather than a bare loop or a second
+PerPage: listquery.MaxPerPage, ...}` explicitly rather than a bare loop or a second
   unpaginated method. `MaxPerPage` is the contract's own ceiling for "give me everything
   reasonable," so this stays inside the same envelope every other caller uses.
 

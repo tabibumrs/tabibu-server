@@ -33,7 +33,7 @@ docker run -d --name minio -p 9000:9000 \
 
 ```bash
 git clone <repo-url>
-cd Tabibu-Server
+cd tabibu-server
 go mod download
 ```
 
