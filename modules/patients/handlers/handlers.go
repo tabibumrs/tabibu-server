@@ -1,10 +1,10 @@
 package handlers
 
 import (
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/messaging"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/patients/messaging"
+	"github.com/tabibumrs/tabibu-server/modules/patients/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 )
 
 type Handler struct {

@@ -32,8 +32,8 @@ func (r *Repo) GetEscalationCandidates(ctx context.Context, threshold time.Durat
 		WHERE nd.channel IN ('push', 'sms')
 		  AND nd.created_at < ?
 		  AND nt.is_read    = false
-		  AND nt.deleted_at IS NULL
-		  AND n.deleted     = false
+		  AND nt.voided     = false
+		  AND n.voided      = false
 		  AND p.voided      = false
 		  AND p.email       IS NOT NULL
 		  AND p.email       != ''

@@ -3,8 +3,8 @@ package middlewares
 import (
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/logger"
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 )
 
 // RequirePrivilege gates a route group behind a single privilege string.

@@ -11,7 +11,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +22,7 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 // CLIConfig is the per-machine CLI config file (~/.tabibu-cli.toml).
@@ -53,6 +57,24 @@ func LoadCLIConfig() (CLIConfig, error) {
 	return cfg, toml.Unmarshal(data, &cfg)
 }
 
+func ResolveConfigPath(cfgFile *string) string {
+	if cfgFile != nil && *cfgFile != "" {
+		return *cfgFile
+	}
+	return "tabibu.toml"
+}
+
+// ResolveConfigPathWithDir determines where to write tabibu.toml.
+func ResolveConfigPathWithDir(cfgFile *string, dir string) string {
+	if dir != "" {
+		return strings.TrimRight(dir, "/") + "/tabibu.toml"
+	}
+	if cfgFile != nil && *cfgFile != "" {
+		return *cfgFile
+	}
+	return "tabibu.toml"
+}
+
 // DefaultCLITOML returns the starter content for `tabibu config init-cli`.
 func DefaultCLITOML() string {
 	return `# ~/.tabibu-cli.toml — Tabibu CLI connection config
@@ -77,7 +99,10 @@ type APIClient struct {
 	APIKey  string
 }
 
-func (c *APIClient) Do(method, path string, body any, ctx context.Context) (*http.Response, error) {
+// Do sends a request to the server's /v1/api/... prefix. timeout is
+// optional and defaults to 30s (the prior hardcoded value) — pass a longer
+// override for calls expected to take a while (e.g. large seed batches).
+func (c *APIClient) Do(method, path string, body any, ctx context.Context, timeout ...time.Duration) (*http.Response, error) {
 	var buf *bytes.Buffer
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -102,10 +127,15 @@ func (c *APIClient) Do(method, path string, body any, ctx context.Context) (*htt
 	}
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 
+	t := 30 * time.Second
+	if len(timeout) > 0 {
+		t = timeout[0]
+	}
+
 	stopSpinner := StartSpinner()
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: t}
 	resp, err := client.Do(req)
-	stopSpinner()
+	stopSpinner(err == nil)
 
 	if err != nil {
 		return nil, fmt.Errorf("cli: request %s %s: %w", method, path, err)
@@ -113,41 +143,191 @@ func (c *APIClient) Do(method, path string, body any, ctx context.Context) (*htt
 	return resp, nil
 }
 
-// StartSpinner starts a Braille spinner on stderr and returns a stop function.
-// The stop function blocks until the spinner goroutine has cleared the line.
+// PaginationFlags holds the page/per_page/sort/order flags shared by every
+// list-style command — mirrors the server's pkg/listquery.Params. Zero
+// values (unset flags) are omitted from Values() so the server applies its
+// own defaults (page 1, 20 per page) rather than the CLI silently sending 0s.
+type PaginationFlags struct {
+	Page    int
+	PerPage int
+	Sort    string
+	Order   string
+}
+
+// AddPaginationFlags registers --page, --per-page, --sort, and --order on
+// cmd. sortHelp should name the endpoint's valid --sort values (from its
+// response's options.sort_fields) since the server rejects an unknown one.
+func AddPaginationFlags(cmd *cobra.Command, f *PaginationFlags, sortHelp string) {
+	cmd.Flags().IntVar(&f.Page, "page", 0, "page number (server default: 1)")
+	cmd.Flags().IntVar(&f.PerPage, "per-page", 0, "results per page (server default: 20, max: 100)")
+	cmd.Flags().StringVar(&f.Sort, "sort", "", "sort field"+sortHelp)
+	cmd.Flags().StringVar(&f.Order, "order", "", "sort order: asc or desc (server default varies by endpoint)")
+}
+
+// Values returns the set pagination flags as url.Values entries.
+func (f PaginationFlags) Values() url.Values {
+	v := url.Values{}
+	if f.Page > 0 {
+		v.Set("page", strconv.Itoa(f.Page))
+	}
+	if f.PerPage > 0 {
+		v.Set("per_page", strconv.Itoa(f.PerPage))
+	}
+	if f.Sort != "" {
+		v.Set("sort", f.Sort)
+	}
+	if f.Order != "" {
+		v.Set("order", f.Order)
+	}
+	return v
+}
+
+// WithQuery appends v as a "?..."-encoded query string to path, properly
+// escaping every value — replaces the ad hoc, unescaped `path += "?" + x`
+// string concatenation list commands used before this helper existed.
+// Returns path unchanged if v is empty.
+func WithQuery(path string, v url.Values) string {
+	if len(v) == 0 {
+		return path
+	}
+	return path + "?" + v.Encode()
+}
+
+// spinnerVerbThreshold is how long a spinner must have been running before
+// it starts cycling through defaultSpinnerVerbs — short operations never see
+// them, only ones that are genuinely taking a while.
+const spinnerVerbThreshold = 10 * time.Second
+
+// spinnerVerbInterval is how often the displayed verb changes once past
+// spinnerVerbThreshold.
+const spinnerVerbInterval = 5 * time.Second
+
+// defaultSpinnerVerbs are shown once a spinner has been active past
+// spinnerVerbThreshold, replacing whatever static text it started with (or
+// filling in for none). Deliberately generic/network-agnostic — StartSpinner
+// is shared infrastructure wrapping all kinds of requests, not just one
+// specific operation, so these can't name what's actually happening.
+var defaultSpinnerVerbs = []string{
+	"Still working",
+	"Hang tight",
+	"This is taking a while",
+	"Waiting on a response",
+	"Sit tight",
+	"Working on it",
+	"Almost there",
+	"Won't be much longer",
+}
+
+// StartSpinner starts a Braille spinner on stderr and returns a stop
+// function. The stop function takes an optional success flag — defaulting
+// to true so existing callers doing stopSpinner() need no rewiring — and
+// renders "✓" on success or "✗" on failure (stopSpinner(false)) as the
+// final line. It blocks until the spinner goroutine has cleared the line,
+// and is safe to call more than once (later calls are no-ops).
 // No-ops when stderr is not a TTY (e.g. piped output, CI).
-func StartSpinner(text ...string) func() {
+//
+// If text is given, it's shown immediately alongside the spinner frame. If
+// it's omitted, only the bare frame is shown. Either way, once the spinner
+// has been running longer than spinnerVerbThreshold, it switches to cycling
+// through defaultSpinnerVerbs — the caller's text (or the lack of any) was
+// evidently not going to cover a wait this long.
+func StartSpinner(text ...string) func(success ...bool) {
+	noop := func(...bool) {}
 	if !isatty.IsTerminal(os.Stderr.Fd()) {
-		return func() {}
+		return noop
 	}
 
 	msg := strings.Join(text, " ")
 	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
-	done := make(chan struct{})
+	// Buffered so the stop function never blocks sending, even if the
+	// spinner goroutine has already exited from a prior stop call.
+	result := make(chan bool, 1)
 	var wg sync.WaitGroup
 
 	wg.Go(func() {
 		t := time.NewTicker(80 * time.Millisecond)
 		defer t.Stop()
+		start := time.Now()
 
 		i := 0
 		for {
 			select {
-			case <-done:
-				fmt.Fprintf(os.Stderr, "\r\033[K✓ %s\n", msg)
+			case ok := <-result:
+				icon := "✓"
+				if !ok {
+					icon = "✗"
+				}
+				fmt.Fprintf(os.Stderr, "\r\033[K%s %s\n", icon, msg)
 				return
 
 			case <-t.C:
-				fmt.Fprintf(os.Stderr, "\r%s %s", frames[i%len(frames)], msg)
+				line := msg
+				if elapsed := time.Since(start); elapsed >= spinnerVerbThreshold {
+					verbIdx := int((elapsed - spinnerVerbThreshold) / spinnerVerbInterval)
+					line = defaultSpinnerVerbs[verbIdx%len(defaultSpinnerVerbs)]
+				}
+				// \033[K clears the rest of the line before redrawing — once
+				// line can change length (static text vs. a cycled verb),
+				// a shorter line no longer overwrites every character a
+				// longer prior one left behind.
+				fmt.Fprintf(os.Stderr, "\r\033[K%s %s", frames[i%len(frames)], line)
 				i++
 			}
 		}
 	})
 
-	return func() {
-		close(done)
+	return func(success ...bool) {
+		ok := true
+		if len(success) > 0 {
+			ok = success[0]
+		}
+		result <- ok
 		wg.Wait()
+	}
+}
+
+// StartProgress renders a full-terminal-width "Progress: [ NN%] [bar]" line
+// on stderr, redrawn in place via the same \r\033[K idiom as StartSpinner.
+// label is printed once as a static header line above it (so the caller can
+// say what's currently happening — the bar itself always just says
+// "Progress:"). Bar width adapts to the live terminal width (falls back to
+// 80 columns if it can't be determined, e.g. not a TTY). No-ops when stderr
+// is not a TTY or total <= 0.
+func StartProgress(label string, total int) func(done int) {
+	if !isatty.IsTerminal(os.Stderr.Fd()) || total <= 0 {
+		return func(int) {}
+	}
+	fmt.Fprintln(os.Stderr, label)
+
+	return func(done int) {
+		if done > total {
+			done = total
+		}
+		percent := done * 100 / total
+		prefix := fmt.Sprintf("Progress: [%3d%%] [", percent)
+		suffix := "]"
+
+		width, _, err := term.GetSize(int(os.Stderr.Fd()))
+		if err != nil || width <= 0 {
+			width = 80
+		}
+		barWidth := width - len(prefix) - len(suffix)
+		if barWidth < 10 {
+			barWidth = 10
+		}
+		filled := barWidth * done / total
+		if filled > barWidth {
+			filled = barWidth
+		}
+		bar := strings.Repeat("#", filled) + strings.Repeat(".", barWidth-filled)
+		line := prefix + bar + suffix
+
+		if done >= total {
+			fmt.Fprintf(os.Stderr, "\r\033[K%s\n", line)
+		} else {
+			fmt.Fprintf(os.Stderr, "\r\033[K%s", line)
+		}
 	}
 }
 
@@ -217,6 +397,18 @@ func IsURL(s string) bool {
 // PrintJSON writes the response body to cmd's stdout on success, or returns
 // an error extracted from the JSON {"error": "..."} body on failure.
 // Use this for CLI commands that need to display the returned resource.
+//
+// If the caller passed --extract <key>[,<key>...] (a persistent root flag —
+// see cmd/cmd.go), only those dot-path key(s) are printed instead of the
+// full body. Never applies to an error response.
+//
+// If the caller also passed --output <file>.json (also persistent on root),
+// the (possibly --extract'd) body is written to that file instead of
+// stdout. An --output value that doesn't end in .json is treated as
+// malformed: it's ignored (with a stderr warning) and output falls back to
+// stdout, same as if --output had never been passed. A valid .json path
+// that fails to write (bad directory, permissions, ...) is a real error,
+// returned normally — that's an environment problem, not a naming mistake.
 func PrintJSON(cmd *cobra.Command, resp *http.Response) error {
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
@@ -229,19 +421,132 @@ func PrintJSON(cmd *cobra.Command, resp *http.Response) error {
 		}
 		return fmt.Errorf("request failed (%d)", resp.StatusCode)
 	}
+
+	if keys, _ := cmd.Root().PersistentFlags().GetStringSlice("extract"); len(keys) > 0 {
+		extracted, err := extractKeys(body, keys)
+		if err != nil {
+			return err
+		}
+		body = extracted
+	}
+
 	var buf bytes.Buffer
 	if err := json.Indent(&buf, body, "", "  "); err != nil {
 		fmt.Fprintln(cmd.OutOrStdout(), string(body))
 		return nil
 	}
+
+	if outPath, _ := cmd.Root().PersistentFlags().GetString("output"); outPath != "" {
+		if isJSONFilename(outPath) {
+			if err := os.WriteFile(outPath, buf.Bytes(), 0o644); err != nil {
+				return fmt.Errorf("cli: write --output file %q: %w", outPath, err)
+			}
+			return nil
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: --output %q does not end in .json — printing to stdout instead\n", outPath)
+	}
+
 	fmt.Fprintln(cmd.OutOrStdout(), buf.String())
 	return nil
 }
 
-// CheckResponse prints a success line or returns an error from a JSON body.
-func CheckResponse(resp *http.Response, action string) error {
+// isJSONFilename reports whether path's extension is .json, case-insensitive
+// — the only validation --output needs; relative-vs-absolute is handled
+// transparently by os.WriteFile (a relative path resolves against the
+// process's current working directory).
+func isJSONFilename(path string) bool {
+	return strings.EqualFold(filepath.Ext(path), ".json")
+}
+
+// extractKeys pulls each dot-path in keys out of a JSON response body.
+// A single key returns that value alone; multiple keys return a
+// {"<path>": <value>, ...} object keyed by the requested paths, so the
+// caller can tell which value came from which path. An unresolvable path
+// is an error, never a silent omission — a typo'd --extract should fail
+// loudly, not print nothing.
+func extractKeys(body []byte, keys []string) ([]byte, error) {
+	var root any
+	if err := json.Unmarshal(body, &root); err != nil {
+		return nil, fmt.Errorf("cli: --extract: response is not valid JSON: %w", err)
+	}
+
+	if len(keys) == 1 {
+		v, err := extractPath(root, keys[0])
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(v)
+	}
+
+	out := make(map[string]any, len(keys))
+	for _, k := range keys {
+		v, err := extractPath(root, k)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return json.Marshal(out)
+}
+
+// extractPath walks root through path's dot-separated segments. A segment
+// that parses as a non-negative integer indexes into a JSON array; anything
+// else is looked up as an object key. Errors out the moment a segment can't
+// be resolved, naming the exact segment that failed.
+func extractPath(root any, path string) (any, error) {
+	cur := root
+	for _, seg := range strings.Split(path, ".") {
+		switch v := cur.(type) {
+		case map[string]any:
+			next, ok := v[seg]
+			if !ok {
+				return nil, fmt.Errorf("--extract %q: key %q not found", path, seg)
+			}
+			cur = next
+		case []any:
+			i, err := strconv.Atoi(seg)
+			if err != nil || i < 0 || i >= len(v) {
+				return nil, fmt.Errorf("--extract %q: %q is not a valid index into a %d-element array", path, seg, len(v))
+			}
+			cur = v[i]
+		default:
+			return nil, fmt.Errorf("--extract %q: can't descend into %q — not an object or array", path, seg)
+		}
+	}
+	return cur, nil
+}
+
+// DecodeJSON reads resp's body and either unmarshals it into out (2xx) or
+// returns an error extracted from the JSON {"error": "..."} body, mirroring
+// PrintJSON/CheckResponse's error-extraction convention. out may be nil if
+// the caller only cares whether the request succeeded.
+func DecodeJSON(resp *http.Response, out any) error {
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("cli: read response body: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(body, &e)
+		if e.Error != "" {
+			return fmt.Errorf("request failed (%d): %s", resp.StatusCode, e.Error)
+		}
+		return fmt.Errorf("request failed (%d)", resp.StatusCode)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(body, out)
+}
+
+// CheckResponse prints a success line to cmd's stdout or returns an error
+// from a JSON body. Routes through cmd.OutOrStdout() (not a bare
+// fmt.Printf) so redirection/capture behaves the same as PrintJSON.
+func CheckResponse(cmd *cobra.Command, resp *http.Response, action string) error {
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		fmt.Printf("OK: %s\n", action)
+		fmt.Fprintf(cmd.OutOrStdout(), "OK: %s\n", action)
 		return nil
 	}
 	body, _ := io.ReadAll(resp.Body)

@@ -3,7 +3,7 @@ package repo
 import (
 	"context"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/models"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/models"
 )
 
 func (r *Repo) UpdateDeliveryStatus(ctx context.Context, id string, update DeliveryStatusUpdate) error {

@@ -6,7 +6,7 @@ package db
 import (
 	"embed"
 
-	serverconfig "github.com/Nexus-Labs-254/Tabibu-Server/config"
+	serverconfig "github.com/tabibumrs/tabibu-server/config"
 	"github.com/spf13/cobra"
 )
 
@@ -18,6 +18,13 @@ func Cmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "db",
 		Short: "Database management — schema and migrations",
+		Long: `Database management. Every subcommand talks directly to Postgres via a
+DSN — never through a running server — resolved from --db-url if given,
+else from tabibu.toml (database.url) or the DB_URL env var.
+
+schema is for the very first migration on an empty database; migrate
+applies everything after that (including future releases); bootstrap
+seeds the handful of rows every instance needs before it's usable.`,
 	}
 	cmd.AddCommand(schemaCmd(cfgFn), migrateCmd(cfgFn), bootstrapCmd(cfgFn))
 	return cmd

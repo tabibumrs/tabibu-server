@@ -11,10 +11,10 @@ import (
 
 	pinecron "github.com/BryanMwangi/pine/cron"
 	"github.com/BryanMwangi/pine/logger"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
-	"github.com/Nexus-Labs-254/Tabibu-Server/templates"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/models"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/notify"
+	"github.com/tabibumrs/tabibu-server/templates"
 )
 
 type escalationItem struct {
@@ -43,6 +43,7 @@ func (s *escalationService) run() error {
 	if err != nil {
 		return err
 	}
+	logger.Info(fmt.Sprintf("notifications: escalation: found %d candidates", len(candidates)))
 	if len(candidates) == 0 {
 		return nil
 	}

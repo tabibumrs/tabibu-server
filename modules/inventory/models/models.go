@@ -3,7 +3,7 @@ package models
 import (
 	"time"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
 )
 
 // GORM tags are present on these domain models because each one maps 1:1 to its

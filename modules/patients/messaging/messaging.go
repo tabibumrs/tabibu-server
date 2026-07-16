@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine/logger"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
+	"github.com/tabibumrs/tabibu-server/modules/patients/models"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
+	"github.com/tabibumrs/tabibu-server/pkg/notify"
 )
 
 type Manager struct {

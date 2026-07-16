@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/metrics"
+	"github.com/tabibumrs/tabibu-server/pkg/metrics"
 )
 
 // Metrics records request duration and count into the Prometheus vectors

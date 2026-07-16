@@ -17,43 +17,43 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/viper"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/config"
-	"github.com/Nexus-Labs-254/Tabibu-Server/db"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/billing"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/clinical"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/concepts"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension"
-	extensionrepo "github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/forms"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/inventory"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/orders"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/persons"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/visits"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
-	brokerKafka "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/kafka"
-	brokerRabbitMQ "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/rabbitmq"
-	brokerSQLite "github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker/providers/watermillsqlite"
-	pkgcron "github.com/Nexus-Labs-254/Tabibu-Server/pkg/cron"
-	pkgextension "github.com/Nexus-Labs-254/Tabibu-Server/pkg/extension"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/logging"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/metrics"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/expo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/postal"
-	notifySES "github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/ses"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify/providers/twilio"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/offline"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/rbac"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage"
-	localstore "github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage/providers/local"
-	miniostore "github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage/providers/minio"
-	s3store "github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage/providers/s3"
+	"github.com/tabibumrs/tabibu-server/config"
+	"github.com/tabibumrs/tabibu-server/db"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/admin"
+	"github.com/tabibumrs/tabibu-server/modules/billing"
+	"github.com/tabibumrs/tabibu-server/modules/clinical"
+	"github.com/tabibumrs/tabibu-server/modules/concepts"
+	"github.com/tabibumrs/tabibu-server/modules/extension"
+	extensionrepo "github.com/tabibumrs/tabibu-server/modules/extension/repo"
+	"github.com/tabibumrs/tabibu-server/modules/forms"
+	"github.com/tabibumrs/tabibu-server/modules/inventory"
+	"github.com/tabibumrs/tabibu-server/modules/notifications"
+	"github.com/tabibumrs/tabibu-server/modules/orders"
+	"github.com/tabibumrs/tabibu-server/modules/patients"
+	"github.com/tabibumrs/tabibu-server/modules/persons"
+	"github.com/tabibumrs/tabibu-server/modules/visits"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
+	brokerKafka "github.com/tabibumrs/tabibu-server/pkg/broker/providers/kafka"
+	brokerRabbitMQ "github.com/tabibumrs/tabibu-server/pkg/broker/providers/rabbitmq"
+	brokerSQLite "github.com/tabibumrs/tabibu-server/pkg/broker/providers/watermillsqlite"
+	pkgcron "github.com/tabibumrs/tabibu-server/pkg/cron"
+	pkgextension "github.com/tabibumrs/tabibu-server/pkg/extension"
+	"github.com/tabibumrs/tabibu-server/pkg/logging"
+	"github.com/tabibumrs/tabibu-server/pkg/metrics"
+	"github.com/tabibumrs/tabibu-server/pkg/netstatus"
+	"github.com/tabibumrs/tabibu-server/pkg/notify"
+	"github.com/tabibumrs/tabibu-server/pkg/notify/providers/expo"
+	"github.com/tabibumrs/tabibu-server/pkg/notify/providers/postal"
+	notifySES "github.com/tabibumrs/tabibu-server/pkg/notify/providers/ses"
+	"github.com/tabibumrs/tabibu-server/pkg/notify/providers/twilio"
+	"github.com/tabibumrs/tabibu-server/pkg/offline"
+	"github.com/tabibumrs/tabibu-server/pkg/rbac"
+	"github.com/tabibumrs/tabibu-server/pkg/storage"
+	localstore "github.com/tabibumrs/tabibu-server/pkg/storage/providers/local"
+	miniostore "github.com/tabibumrs/tabibu-server/pkg/storage/providers/minio"
+	s3store "github.com/tabibumrs/tabibu-server/pkg/storage/providers/s3"
 )
 
 // Run starts the Tabibu HTTP server with the provided config. It is called by
@@ -243,17 +243,29 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		return c.JSON(map[string]string{"status": "restarting"})
 	})
 
+	// concepts/visits/clinical are constructed as named locals, in dependency
+	// order, rather than inline in the mods slice below — clinical needs
+	// concepts.Service and visits.Service, and visits needs patients.Service
+	// (design.md §4's per-module Deps-struct cross-module wiring convention).
+	conceptsModule := concepts.New(deps, concepts.Config{
+		BaseURL:        cfg.Concepts.BaseURL,
+		HospitalID:     cfg.Concepts.HospitalID,
+		ConfigFilePath: cfg.ConfigFilePath,
+	})
+	visitsModule := visits.New(deps, visits.Deps{Patients: patientsModule.Service()})
+	clinicalModule := clinical.New(deps, clinical.Deps{Concepts: conceptsModule.Service(), Visits: visitsModule.Service()})
+
 	mods := []module.Module{
 		adminModule,
 		patientsModule,
 		billing.New(deps),
-		clinical.New(deps),
-		concepts.New(deps),
+		clinicalModule,
+		conceptsModule,
 		forms.New(deps),
 		inventory.New(deps),
 		orders.New(deps),
 		persons.New(deps),
-		visits.New(deps),
+		visitsModule,
 		notifications.New(deps, notifications.Config{
 			EscalationThreshold: cfg.Notifications.EscalationThreshold,
 			EscalationInterval:  cfg.Notifications.EscalationInterval,

@@ -6,15 +6,20 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/config"
+	"github.com/tabibumrs/tabibu-server/config"
 	"github.com/spf13/cobra"
 )
 
 func searchCmd(cfgFn func() *config.Config) *cobra.Command {
 	return &cobra.Command{
-		Use:   "search <query>",
+		Use:   "search QUERY",
 		Short: "Search the Tabibu extension registry",
-		Args:  cobra.ExactArgs(1),
+		Long: `Search the configured extension registry directly (extension.registry_url
+in tabibu.toml) — this hits the registry, not the local Tabibu server, and
+needs no --server/--api-key. Use extension install with a name from the
+results to install one.`,
+		Example: `  tabibu extension search billing`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg := cfgFn()
 			url := cfg.Extension.RegistryURL + "/api/v1/extensions?q=" + args[0]

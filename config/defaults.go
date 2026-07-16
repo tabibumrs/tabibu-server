@@ -69,6 +69,11 @@ retry_interval_seconds = 60
 escalation_threshold_hours = 12
 escalation_interval_hours  = 1
 
+[concepts]
+base_url    = ""
+hospital_id = ""
+# CONCEPT_GATEWAY_API_KEY must be in an env var, never here.
+
 # ── API keys ──────────────────────────────────────────────────────────────────
 # Add entries here via: tabibu api-key create --label "description"
 # Each key is printed once on creation; keep this file at 600 permissions.

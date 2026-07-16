@@ -7,21 +7,26 @@ import (
 
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/logger"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/privileges"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	"github.com/tabibumrs/tabibu-server/modules/extension/models"
+	"github.com/tabibumrs/tabibu-server/modules/extension/privileges"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 func (h *Handler) ListExtensions(c *pine.Ctx) error {
-	category := c.Query("category")
-	enabledOnly := c.Query("enabled") == "true"
+	p, err := listquery.ParseParams(c, []string{"name"}, "name", listquery.OrderAsc)
+	if err != nil {
+		return err
+	}
+	filters := models.ListFilters{Category: c.Query("category"), EnabledOnly: c.Query("enabled") == "true"}
 
-	exts, err := h.repo.ListExtensions(c.Context(), category, enabledOnly)
+	page, err := h.repo.ListExtensions(c.Context(), filters, p)
 	if err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}
-	return c.JSON(exts)
+	return c.JSON(page)
 }
 
 func (h *Handler) GetExtension(c *pine.Ctx) error {

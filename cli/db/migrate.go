@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	serverconfig "github.com/Nexus-Labs-254/Tabibu-Server/config"
+	serverconfig "github.com/tabibumrs/tabibu-server/config"
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
@@ -16,6 +16,8 @@ func migrateCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "migrate",
 		Short: "Run database migrations",
+		Long: `Run migrations after the initial schema (db schema apply) is already in
+place — every subcommand shares the --db-url flag registered here.`,
 	}
 	cmd.PersistentFlags().StringVar(&dbURL, "db-url", "", "Postgres DSN (overrides config)")
 	cmd.AddCommand(migrateUpCmd(cfgFn, &dbURL), migrateStatusCmd(cfgFn, &dbURL), migrateForceCmd(cfgFn, &dbURL))
@@ -30,7 +32,12 @@ func migrateUpCmd(cfgFn func() *serverconfig.Config, dbURL *string) *cobra.Comma
 		Long: `Apply all pending UP migrations from the embedded migrations directory.
 
 The default database URL comes from tabibu.toml / DB_URL. Use --db-url to
-target a different Postgres instance.`,
+target a different Postgres instance. Refuses to run if the database is
+in a dirty state (a previous migration failed partway) — resolve that
+with migrate force first.`,
+		Example: `  tabibu db migrate up
+  tabibu db migrate up --dry-run
+  tabibu db migrate up --db-url postgres://localhost:5432/tabibu`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			url := resolveDBURL(*dbURL, cfgFn)
 			if url == "" {
@@ -77,6 +84,7 @@ func migrateStatusCmd(cfgFn func() *serverconfig.Config, dbURL *string) *cobra.C
 	c := &cobra.Command{
 		Use:   "status",
 		Short: "Show applied and pending migrations",
+		Long:  `Show the currently applied migration version, and whether the database is in a dirty state (a prior migration failed partway through).`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			url := resolveDBURL(*dbURL, cfgFn)
 			if url == "" {
@@ -110,15 +118,14 @@ func migrateStatusCmd(cfgFn func() *serverconfig.Config, dbURL *string) *cobra.C
 
 func migrateForceCmd(cfgFn func() *serverconfig.Config, dbURL *string) *cobra.Command {
 	c := &cobra.Command{
-		Use:   "force <version>",
+		Use:   "force VERSION",
 		Short: "Force the migration version, clearing a dirty state",
 		Long: `Mark a specific migration version as applied without running it.
-Use this to recover from a dirty database state left by a failed migration.
-
-Example: if version 1 is dirty, run:
-  tabibu db migrate force 1 --db-url <dsn>
-then re-run:
-  tabibu db migrate up --db-url <dsn>`,
+Use this to recover from a dirty database state left by a failed migration —
+force never runs any migration SQL, it only rewrites golang-migrate's own
+version-tracking row.`,
+		Example: `  tabibu db migrate force 1 --db-url postgres://localhost:5432/tabibu
+  tabibu db migrate up --db-url postgres://localhost:5432/tabibu`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			url := resolveDBURL(*dbURL, cfgFn)

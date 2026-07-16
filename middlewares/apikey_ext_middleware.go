@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/pkg/auth"
 	"github.com/golang-jwt/jwt/v5"
 )
 

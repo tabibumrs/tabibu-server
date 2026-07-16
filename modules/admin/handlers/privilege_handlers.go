@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
-	pkgprivileges "github.com/Nexus-Labs-254/Tabibu-Server/pkg/privileges"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
+	pkgprivileges "github.com/tabibumrs/tabibu-server/pkg/privileges"
 )
 
 type grantPrivilegeRequest struct {

@@ -5,22 +5,42 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/models"
+	"github.com/tabibumrs/tabibu-server/modules/extension/models"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
+	"gorm.io/gorm"
 )
 
-func (r *Repo) ListExtensions(ctx context.Context, category string, enabledOnly bool) ([]models.Extension, error) {
-	var exts []models.Extension
-	q := r.db.WithContext(ctx).Where("voided = false")
-	if category != "" {
-		q = q.Where("category = ?", category)
+var extensionSortColumns = map[string]string{
+	"name": "name",
+}
+
+func (r *Repo) listExtensionsQuery(filters models.ListFilters) *gorm.DB {
+	q := r.db.Where("voided = false")
+	if filters.Category != "" {
+		q = q.Where("category = ?", filters.Category)
 	}
-	if enabledOnly {
+	if filters.EnabledOnly {
 		q = q.Where("is_enabled = true")
 	}
-	if err := q.Order("name asc").Find(&exts).Error; err != nil {
-		return nil, err
+	return q
+}
+
+func (r *Repo) ListExtensions(ctx context.Context, filters models.ListFilters, p listquery.Params) (listquery.Page[models.Extension], error) {
+	var total int64
+	if err := r.listExtensionsQuery(filters).WithContext(ctx).Model(&models.Extension{}).Count(&total).Error; err != nil {
+		return listquery.Page[models.Extension]{}, err
 	}
-	return exts, nil
+
+	sortColumn := extensionSortColumns[p.Sort]
+	var exts []models.Extension
+	err := r.listExtensionsQuery(filters).WithContext(ctx).
+		Order(sortColumn + " " + string(p.Order)).
+		Limit(p.Limit()).Offset(p.Offset()).
+		Find(&exts).Error
+	if err != nil {
+		return listquery.Page[models.Extension]{}, err
+	}
+	return listquery.NewPage(exts, total, p, models.ListSortOptions, models.ListFilterOptions), nil
 }
 
 func (r *Repo) GetExtension(ctx context.Context, name string) (models.Extension, error) {

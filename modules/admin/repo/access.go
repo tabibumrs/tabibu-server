@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/models"
+	"github.com/tabibumrs/tabibu-server/modules/admin/models"
 	"gorm.io/gorm/clause"
 )
 

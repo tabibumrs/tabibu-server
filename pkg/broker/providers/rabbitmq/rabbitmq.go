@@ -7,9 +7,9 @@ import (
 	"github.com/BryanMwangi/pine/logger"
 	amqp "github.com/rabbitmq/amqp091-go"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/offline"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
+	"github.com/tabibumrs/tabibu-server/pkg/netstatus"
+	"github.com/tabibumrs/tabibu-server/pkg/offline"
 )
 
 const (

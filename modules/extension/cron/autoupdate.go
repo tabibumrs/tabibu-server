@@ -11,8 +11,10 @@ import (
 
 	pinecron "github.com/BryanMwangi/pine/cron"
 	"github.com/BryanMwangi/pine/logger"
-	pkgextension "github.com/Nexus-Labs-254/Tabibu-Server/pkg/extension"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
+	"github.com/tabibumrs/tabibu-server/modules/extension/models"
+	"github.com/tabibumrs/tabibu-server/modules/extension/repo"
+	pkgextension "github.com/tabibumrs/tabibu-server/pkg/extension"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 // UpdaterConfig is the subset of extension.Config needed by the auto-updater.
@@ -58,7 +60,12 @@ func (u *autoUpdater) run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	exts, err := u.repo.ListExtensions(ctx, "", true)
+	// A cron sweep, not a client-facing page — pull the whole set (capped at
+	// MaxPerPage) rather than the default page size, or an installation with
+	// more than one default page of extensions would silently skip checking
+	// the later ones for updates.
+	page, err := u.repo.ListExtensions(ctx, models.ListFilters{EnabledOnly: true},
+		listquery.Params{Page: listquery.DefaultPage, PerPage: listquery.MaxPerPage, Sort: "name", Order: listquery.OrderAsc})
 	if err != nil {
 		return fmt.Errorf("auto-update: list extensions: %w", err)
 	}
@@ -68,7 +75,8 @@ func (u *autoUpdater) run() error {
 		return fmt.Errorf("auto-update: parse public key: %w", err)
 	}
 
-	for _, ext := range exts {
+	logger.Info(fmt.Sprintf("auto-update: checking %d extensions for updates", len(page.Data)))
+	for _, ext := range page.Data {
 		if !ext.AutoUpdate {
 			continue
 		}

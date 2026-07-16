@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 
-	serverconfig "github.com/Nexus-Labs-254/Tabibu-Server/config"
+	serverconfig "github.com/tabibumrs/tabibu-server/config"
 	_ "github.com/jackc/pgx/v5/stdlib" // pgx stdlib driver registered as "pgx"
 	"github.com/spf13/cobra"
 )
@@ -13,6 +13,9 @@ func schemaCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "schema",
 		Short: "Schema management — apply or check the initial database schema",
+		Long: `Apply or check the very first migration (000001) against an empty
+Postgres database — the one-time step before db migrate up starts
+applying anything released after it.`,
 	}
 	cmd.AddCommand(schemaApplyCmd(cfgFn), schemaStatusCmd(cfgFn))
 	return cmd
@@ -53,6 +56,10 @@ func schemaStatusCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status",
 		Short: "Check whether the Tabibu schema has been applied",
+		Long: `Check for a handful of anchor tables (patients, persons, concepts,
+role_privileges) known to only exist once the initial schema has been
+applied — a lightweight presence check, not a full schema-correctness
+validation.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			url := resolveDBURL(dbURL, cfgFn)
 			if url == "" {

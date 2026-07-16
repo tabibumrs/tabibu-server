@@ -2,6 +2,7 @@ package middlewares
 
 import (
 	"log/slog"
+	"math"
 	"time"
 
 	"github.com/BryanMwangi/pine"
@@ -33,7 +34,7 @@ func RequestLogger(log *slog.Logger) pine.Middleware {
 				"method", c.Method,
 				"path", path,
 				"status", c.Response.StatusCode(),
-				"latency_ms", time.Since(start).Milliseconds(),
+				"latency_ms", math.Round(time.Since(start).Seconds()*1000*1000)/1000,
 				"user_id", userID,
 				"request_id", CurrentRequestID(c),
 			)

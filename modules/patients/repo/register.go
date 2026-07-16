@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/models"
-	personsmodels "github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/modules/patients/models"
+	personsmodels "github.com/tabibumrs/tabibu-server/modules/persons/models"
+	"github.com/tabibumrs/tabibu-server/pkg/auth"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )

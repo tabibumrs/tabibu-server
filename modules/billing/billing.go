@@ -2,9 +2,9 @@ package billing
 
 import (
 	"github.com/BryanMwangi/pine"
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/billing/repo"
-	_ "github.com/Nexus-Labs-254/Tabibu-Server/modules/billing/privileges"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/billing/repo"
+	_ "github.com/tabibumrs/tabibu-server/modules/billing/privileges"
 )
 
 type Service = repo.Repository

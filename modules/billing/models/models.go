@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
 )
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
@@ -33,6 +33,9 @@ type Bill struct {
 	CreatedAt    time.Time        `json:"created_at" gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt    *time.Time       `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
 	Voided       bool             `json:"voided" gorm:"column:voided"`
+	VoidedBy     *string          `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
+	DateVoided   *time.Time       `json:"date_voided,omitempty" gorm:"column:date_voided"`
+	VoidReason   *string          `json:"void_reason,omitempty" gorm:"column:void_reason"`
 }
 
 func (Bill) TableName() string { return "bills" }

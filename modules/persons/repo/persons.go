@@ -5,10 +5,16 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/modules/persons/models"
+	"github.com/tabibumrs/tabibu-server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
+
+var personSortColumns = map[string]string{
+	"created_at": "created_at",
+}
 
 func (r *Repo) CreatePerson(ctx context.Context, claims auth.Claims, p models.Person) (models.Person, error) {
 	if p.ID == "" {
@@ -32,18 +38,32 @@ func (r *Repo) GetPerson(ctx context.Context, id string) (models.Person, error) 
 	return p, nil
 }
 
-func (r *Repo) ListPersons(ctx context.Context, query string) ([]models.Person, error) {
-	q := r.db.WithContext(ctx).Where("voided = false")
-	if query != "" {
-		like := "%" + strings.ToLower(query) + "%"
+func (r *Repo) listPersonsQuery(filters models.ListFilters) *gorm.DB {
+	q := r.db.Where("voided = false")
+	if filters.Query != "" {
+		like := "%" + strings.ToLower(filters.Query) + "%"
 		q = q.Where(
 			"LOWER(given_name) LIKE ? OR LOWER(family_name) LIKE ? OR LOWER(email) LIKE ? OR primary_phone LIKE ?",
-			like, like, like, "%"+query+"%",
+			like, like, like, "%"+filters.Query+"%",
 		)
 	}
-	var persons []models.Person
-	if err := q.Find(&persons).Error; err != nil {
-		return nil, fmt.Errorf("persons: list: %w", err)
+	return q
+}
+
+func (r *Repo) ListPersons(ctx context.Context, filters models.ListFilters, p listquery.Params) (listquery.Page[models.Person], error) {
+	var total int64
+	if err := r.listPersonsQuery(filters).WithContext(ctx).Model(&models.Person{}).Count(&total).Error; err != nil {
+		return listquery.Page[models.Person]{}, fmt.Errorf("persons: list: count: %w", err)
 	}
-	return persons, nil
+
+	sortColumn := personSortColumns[p.Sort]
+	var persons []models.Person
+	err := r.listPersonsQuery(filters).WithContext(ctx).
+		Order(sortColumn + " " + string(p.Order)).
+		Limit(p.Limit()).Offset(p.Offset()).
+		Find(&persons).Error
+	if err != nil {
+		return listquery.Page[models.Person]{}, fmt.Errorf("persons: list: %w", err)
+	}
+	return listquery.NewPage(persons, total, p, models.ListSortOptions, models.ListFilterOptions), nil
 }

@@ -5,10 +5,11 @@ import (
 	"net/http"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	"github.com/tabibumrs/tabibu-server/modules/admin/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 type createUserRequest struct {
@@ -113,18 +114,22 @@ func (h *Handler) GetUserByUsername(c *pine.Ctx) error {
 }
 
 func (h *Handler) ListUsers(c *pine.Ctx) error {
-	query := c.Query("query")
+	p, err := listquery.ParseParams(c, []string{"created_at", "username"}, "created_at", listquery.OrderDesc)
+	if err != nil {
+		return err
+	}
 	roleID := 0
 	if r := c.Query("role"); r != "" {
 		if n, err := parseInt(r); err == nil {
 			roleID = n
 		}
 	}
-	users, err := h.repo.ListUsers(c.Context(), query, roleID)
+	filters := repo.ListUsersFilters{Query: c.Query("query"), RoleID: roleID}
+	page, err := h.repo.ListUsers(c.Context(), filters, p)
 	if err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}
-	return c.JSON(users)
+	return c.JSON(page)
 }
 
 type setActiveRequest struct {

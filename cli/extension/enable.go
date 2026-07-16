@@ -3,14 +3,15 @@ package extension
 import (
 	"net/http"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/cli"
+	"github.com/tabibumrs/tabibu-server/cli"
 	"github.com/spf13/cobra"
 )
 
 func enableCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "enable <name>",
+		Use:   "enable NAME",
 		Short: "Enable a disabled extension",
+		Long:  `Set is_enabled = true and start the extension's process. Same effect as start.`,
 		Args:  cobra.ExactArgs(1),
 		RunE:  setEnabledRunE(true),
 	}
@@ -18,8 +19,9 @@ func enableCmd() *cobra.Command {
 
 func disableCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "disable <name>",
+		Use:   "disable NAME",
 		Short: "Disable a running extension",
+		Long:  `Set is_enabled = false and stop the extension's process. Same effect as stop. The extension stays installed and can be re-enabled later.`,
 		Args:  cobra.ExactArgs(1),
 		RunE:  setEnabledRunE(false),
 	}
@@ -27,8 +29,9 @@ func disableCmd() *cobra.Command {
 
 func startCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "start <name>",
+		Use:   "start NAME",
 		Short: "Alias for enable",
+		Long:  `Identical to enable — provided as the more intuitive verb when the extension is already installed and you just want it running again.`,
 		Args:  cobra.ExactArgs(1),
 		RunE:  setEnabledRunE(true),
 	}
@@ -36,8 +39,9 @@ func startCmd() *cobra.Command {
 
 func stopCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "stop <name>",
+		Use:   "stop NAME",
 		Short: "Alias for disable",
+		Long:  `Identical to disable — provided as the more intuitive verb for temporarily halting a running extension without uninstalling it.`,
 		Args:  cobra.ExactArgs(1),
 		RunE:  setEnabledRunE(false),
 	}
@@ -58,6 +62,6 @@ func setEnabledRunE(enabled bool) func(cmd *cobra.Command, args []string) error 
 		if !enabled {
 			action = "disabled"
 		}
-		return cli.CheckResponse(resp, action+" extension "+args[0])
+		return cli.CheckResponse(cmd, resp, action+" extension "+args[0])
 	}
 }

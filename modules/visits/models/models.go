@@ -3,7 +3,8 @@ package models
 import (
 	"time"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
@@ -20,10 +21,34 @@ type Visit struct {
 	DateStarted  time.Time          `json:"date_started" gorm:"column:date_started;autoCreateTime"`
 	DateStopped  *time.Time         `json:"date_stopped,omitempty" gorm:"column:date_stopped"`
 	CreatedAt    time.Time          `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	CreatedBy    *string            `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
 	Voided       bool               `json:"voided" gorm:"column:voided"`
+	VoidedBy     *string            `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
+	DateVoided   *time.Time         `json:"date_voided,omitempty" gorm:"column:date_voided"`
+	VoidReason   *string            `json:"void_reason,omitempty" gorm:"column:void_reason"`
 }
 
 func (Visit) TableName() string { return "visits" }
+
+var VisitSortOptions = []listquery.SortOption{
+	{Field: "date_started", Label: "Visit start date"},
+}
+
+// CreateVisitRequest accepts payment_type as an optional field noting which
+// payment method the visit intends to use — billing computation (amounts,
+// insurance verification, receipts) is still a separate, deferred feature.
+type CreateVisitRequest struct {
+	PatientID    string             `json:"patient_id" pine:"required"`
+	VisitTypeID  int                `json:"visit_type_id,omitempty"` // optional; defaults to the seeded "Outpatient" type
+	DepartmentID *int64             `json:"department_id,omitempty"`
+	PaymentType  *enums.PaymentType `json:"payment_type,omitempty"`
+}
+
+type CreateEncounterRequest struct {
+	EncounterTypeID int    `json:"encounter_type_id,omitempty"` // optional; defaults to the seeded "Triage" type
+	DepartmentID    *int64 `json:"department_id,omitempty"`
+	StationID       *int64 `json:"station_id,omitempty"`
+}
 
 type VisitType struct {
 	ID          int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
@@ -47,7 +72,11 @@ type Encounter struct {
 	ChiefComplaint    *string               `json:"chief_complaint,omitempty" gorm:"column:chief_complaint"`
 	Summary           *string               `json:"summary,omitempty" gorm:"column:summary"`
 	CreatedAt         time.Time             `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	CreatedBy         *string               `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
 	Voided            bool                  `json:"voided" gorm:"column:voided"`
+	VoidedBy          *string               `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
+	DateVoided        *time.Time            `json:"date_voided,omitempty" gorm:"column:date_voided"`
+	VoidReason        *string               `json:"void_reason,omitempty" gorm:"column:void_reason"`
 }
 
 func (Encounter) TableName() string { return "encounters" }

@@ -5,7 +5,8 @@ import (
 	"strconv"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 type createRoleRequest struct {
@@ -30,11 +31,15 @@ func (h *Handler) CreateRole(c *pine.Ctx) error {
 }
 
 func (h *Handler) ListRoles(c *pine.Ctx) error {
-	roles, err := h.repo.ListRoles(c.Context())
+	p, err := listquery.ParseParams(c, []string{"name"}, "name", listquery.OrderAsc)
+	if err != nil {
+		return err
+	}
+	page, err := h.repo.ListRoles(c.Context(), p)
 	if err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}
-	return c.JSON(roles)
+	return c.JSON(page)
 }
 
 func (h *Handler) GetRole(c *pine.Ctx) error {

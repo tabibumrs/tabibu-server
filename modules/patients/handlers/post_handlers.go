@@ -5,9 +5,9 @@ import (
 
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/logger"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	"github.com/tabibumrs/tabibu-server/modules/patients/models"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 )
 
 func (h *Handler) Register(c *pine.Ctx) error {

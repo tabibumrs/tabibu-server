@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/models"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/models"
 )
 
 func (r *Repo) CreateNotification(ctx context.Context, n models.Notification) (models.Notification, error) {

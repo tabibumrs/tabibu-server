@@ -9,9 +9,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2/types"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/offline"
+	"github.com/tabibumrs/tabibu-server/pkg/netstatus"
+	"github.com/tabibumrs/tabibu-server/pkg/notify"
+	"github.com/tabibumrs/tabibu-server/pkg/offline"
 )
 
 type sender struct {

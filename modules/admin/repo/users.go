@@ -5,12 +5,18 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/models"
-	personsmodels "github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/modules/admin/models"
+	personsmodels "github.com/tabibumrs/tabibu-server/modules/persons/models"
+	"github.com/tabibumrs/tabibu-server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+var userSortColumns = map[string]string{
+	"created_at": "users.created_at",
+	"username":   "users.username",
+}
 
 // CreateUser takes an existing personID — creating the underlying person is
 // the persons module's job, not admin's.
@@ -37,6 +43,18 @@ func (r *Repo) CreateUser(ctx context.Context, claims auth.Claims, personID, use
 	return user, nil
 }
 
+func (r *Repo) GetAccount(ctx context.Context, id string) (models.User, personsmodels.Person, error) {
+	var user models.User
+	if err := r.db.WithContext(ctx).Where("id = ? AND retired = false", id).First(&user).Error; err != nil {
+		return models.User{}, personsmodels.Person{}, fmt.Errorf("admin: get account: %w", err)
+	}
+	var person personsmodels.Person
+	if err := r.db.WithContext(ctx).Where("id = ? AND voided = false", user.PersonID).First(&person).Error; err != nil {
+		return models.User{}, personsmodels.Person{}, fmt.Errorf("admin: get account: %w", err)
+	}
+	return user, person, nil
+}
+
 func (r *Repo) GetUser(ctx context.Context, id string) (models.User, error) {
 	var u models.User
 	err := r.db.WithContext(ctx).
@@ -52,7 +70,7 @@ func (r *Repo) GetUserByEmail(ctx context.Context, email string) (models.User, e
 	var u models.User
 	err := r.db.WithContext(ctx).
 		Joins("JOIN persons ON persons.id = users.person_id").
-		Where("LOWER(persons.email) = LOWER(?) AND users.retired = false", email).
+		Where("LOWER(persons.email) = LOWER(?) AND users.retired = false AND persons.voided = false", email).
 		First(&u).Error
 	if err != nil {
 		return models.User{}, fmt.Errorf("admin: get user by email: %w", err)
@@ -71,29 +89,42 @@ func (r *Repo) GetUserByUsername(ctx context.Context, username string) (models.U
 	return u, nil
 }
 
-func (r *Repo) ListUsers(ctx context.Context, query string, roleID int) ([]UserWithPerson, error) {
-	q := r.db.WithContext(ctx).
+func (r *Repo) listUsersQuery(filters ListUsersFilters) *gorm.DB {
+	q := r.db.
 		Table("users").
 		Select("users.*, persons.given_name, persons.family_name, persons.email").
 		Joins("JOIN persons ON persons.id = users.person_id").
-		Where("users.retired = false")
+		Where("users.retired = false AND persons.voided = false")
 
-	if query != "" {
-		like := "%" + strings.ToLower(query) + "%"
+	if filters.Query != "" {
+		like := "%" + strings.ToLower(filters.Query) + "%"
 		q = q.Where(
 			"LOWER(persons.given_name) LIKE ? OR LOWER(persons.family_name) LIKE ? OR LOWER(users.username) LIKE ? OR LOWER(persons.email) LIKE ?",
 			like, like, like, like,
 		)
 	}
-	if roleID != 0 {
-		q = q.Where("users.role_id = ?", roleID)
+	if filters.RoleID != 0 {
+		q = q.Where("users.role_id = ?", filters.RoleID)
+	}
+	return q
+}
+
+func (r *Repo) ListUsers(ctx context.Context, filters ListUsersFilters, p listquery.Params) (listquery.Page[UserWithPerson], error) {
+	var total int64
+	if err := r.listUsersQuery(filters).WithContext(ctx).Count(&total).Error; err != nil {
+		return listquery.Page[UserWithPerson]{}, fmt.Errorf("admin: list users: count: %w", err)
 	}
 
+	sortColumn := userSortColumns[p.Sort]
 	var users []UserWithPerson
-	if err := q.Find(&users).Error; err != nil {
-		return nil, fmt.Errorf("admin: list users: %w", err)
+	err := r.listUsersQuery(filters).WithContext(ctx).
+		Order(sortColumn + " " + string(p.Order)).
+		Limit(p.Limit()).Offset(p.Offset()).
+		Find(&users).Error
+	if err != nil {
+		return listquery.Page[UserWithPerson]{}, fmt.Errorf("admin: list users: %w", err)
 	}
-	return users, nil
+	return listquery.NewPage(users, total, p, ListUsersSortOptions, ListUsersFilterOptions), nil
 }
 
 func (r *Repo) CreateUserWithPerson(ctx context.Context, claims auth.Claims, req CreateUserWithPersonRequest) (models.User, error) {

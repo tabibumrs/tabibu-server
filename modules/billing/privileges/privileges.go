@@ -1,6 +1,6 @@
 package privileges
 
-import pkg "github.com/Nexus-Labs-254/Tabibu-Server/pkg/privileges"
+import pkg "github.com/tabibumrs/tabibu-server/pkg/privileges"
 
 const (
 	Read  = "billing:read"

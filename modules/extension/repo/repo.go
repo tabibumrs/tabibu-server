@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/db"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/models"
+	"github.com/tabibumrs/tabibu-server/db"
+	"github.com/tabibumrs/tabibu-server/modules/extension/models"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 	"gorm.io/gorm"
 )
 
 // Repository is the single source of truth for all extension DB operations.
 type Repository interface {
-	ListExtensions(ctx context.Context, category string, enabledOnly bool) ([]models.Extension, error)
+	ListExtensions(ctx context.Context, filters models.ListFilters, p listquery.Params) (listquery.Page[models.Extension], error)
 	GetExtension(ctx context.Context, name string) (models.Extension, error)
 	CreateExtension(ctx context.Context, ext models.Extension) (models.Extension, error)
 	RegisterIfAbsent(ctx context.Context, ext models.Extension) (models.Extension, bool, error)

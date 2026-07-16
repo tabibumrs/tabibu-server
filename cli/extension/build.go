@@ -43,12 +43,12 @@ extensions.registry_public_key setting.`,
 			if err != nil {
 				return fmt.Errorf("resolve path: %w", err)
 			}
-			return buildPackage(abs)
+			return buildPackage(cmd, abs)
 		},
 	}
 }
 
-func buildPackage(srcDir string) error {
+func buildPackage(cmd *cobra.Command, srcDir string) error {
 	manifestPath := filepath.Join(srcDir, "manifest.toml")
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
@@ -82,7 +82,7 @@ func buildPackage(srcDir string) error {
 		return fmt.Errorf("create bin/: %w", err)
 	}
 	outBin := filepath.Join(binDir, platformBin)
-	fmt.Printf("Building %s/%s binary…\n", goos, goarch)
+	fmt.Fprintf(cmd.OutOrStdout(), "Building %s/%s binary…\n", goos, goarch)
 	buildCmd := exec.Command("go", "build", "-o", outBin, ".")
 	buildCmd.Dir = srcDir
 	buildCmd.Stdout = os.Stdout
@@ -180,7 +180,7 @@ func buildPackage(srcDir string) error {
 		}
 	}
 
-	fmt.Printf("Built %s\n", outName)
+	fmt.Fprintf(cmd.OutOrStdout(), "Built %s\n", outName)
 	return nil
 }
 

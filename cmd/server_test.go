@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/config"
+	"github.com/tabibumrs/tabibu-server/config"
 	_ "modernc.org/sqlite"
 )
 

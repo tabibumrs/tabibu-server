@@ -2,9 +2,9 @@ package inventory
 
 import (
 	"github.com/BryanMwangi/pine"
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/inventory/repo"
-	_ "github.com/Nexus-Labs-254/Tabibu-Server/modules/inventory/privileges"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/inventory/repo"
+	_ "github.com/tabibumrs/tabibu-server/modules/inventory/privileges"
 )
 
 type Service = repo.Repository

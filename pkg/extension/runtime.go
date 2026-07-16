@@ -10,11 +10,11 @@ import (
 
 	"github.com/BryanMwangi/pine/logger"
 	"github.com/BurntSushi/toml"
-	"github.com/Nexus-Labs-254/Tabibu-Server/config"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
+	"github.com/tabibumrs/tabibu-server/config"
+	"github.com/tabibumrs/tabibu-server/modules/extension/repo"
+	"github.com/tabibumrs/tabibu-server/modules/patients"
+	"github.com/tabibumrs/tabibu-server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
 )
 
 // ExtensionRuntime is the interface exposed to the extension HTTP module
@@ -72,12 +72,12 @@ type Deps struct {
 // It owns the supervisor (process lifecycle), service proxy (domain calls),
 // capability registry, and event routing.
 type Runtime struct {
-	sup           *supervisor
-	proxy         *ServiceProxy
-	registry      *Registry
-	broker        broker.Broker
-	cfg           config.ExtensionConfig
-	extJWTSecret  string // ephemeral secret for WebView JWTs; injected into extension envs
+	sup          *supervisor
+	proxy        *ServiceProxy
+	registry     *Registry
+	broker       broker.Broker
+	cfg          config.ExtensionConfig
+	extJWTSecret string // ephemeral secret for WebView JWTs; injected into extension envs
 
 	// seenExtensions tracks extensions that have had their post-start setup
 	// (capability registration + broker subscriptions) performed. Using

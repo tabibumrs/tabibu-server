@@ -3,7 +3,7 @@ package models
 import (
 	"time"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
 )
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
@@ -37,7 +37,11 @@ type Obs struct {
 	VerifiedBy       *string                  `json:"verified_by,omitempty" gorm:"column:verified_by;type:uuid"`
 	VerifiedAt       *time.Time               `json:"verified_at,omitempty" gorm:"column:verified_at"`
 	CreatedAt        time.Time                `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	CreatedBy        *string                  `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
 	Voided           bool                     `json:"voided" gorm:"column:voided"`
+	VoidedBy         *string                  `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
+	DateVoided       *time.Time               `json:"date_voided,omitempty" gorm:"column:date_voided"`
+	VoidReason       *string                  `json:"void_reason,omitempty" gorm:"column:void_reason"`
 	PreviousVersion  *int64                   `json:"previous_version,omitempty" gorm:"column:previous_version"`
 	FormSubmissionID *int64                   `json:"form_submission_id,omitempty" gorm:"column:form_submission_id"`
 	FormFieldID      *int                     `json:"form_field_id,omitempty" gorm:"column:form_field_id"`
@@ -76,6 +80,9 @@ type ClinicalDocument struct {
 	CreatedAt      time.Time       `json:"created_at" gorm:"column:created_at;autoCreateTime"`
 	UpdatedAt      *time.Time      `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
 	Voided         bool            `json:"voided" gorm:"column:voided"`
+	VoidedBy       *string         `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
+	DateVoided     *time.Time      `json:"date_voided,omitempty" gorm:"column:date_voided"`
+	VoidReason     *string         `json:"void_reason,omitempty" gorm:"column:void_reason"`
 }
 
 func (ClinicalDocument) TableName() string { return "clinical_documents" }

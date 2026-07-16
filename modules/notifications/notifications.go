@@ -5,12 +5,12 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine"
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/handlers"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/messaging"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
-	pkgcron "github.com/Nexus-Labs-254/Tabibu-Server/pkg/cron"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/handlers"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/messaging"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
+	pkgcron "github.com/tabibumrs/tabibu-server/pkg/cron"
 )
 
 // Service is the cross-module contract for notification data access.

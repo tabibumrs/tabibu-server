@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine/logger"
-	"github.com/Nexus-Labs-254/Tabibu-Server/cli"
-	"github.com/Nexus-Labs-254/Tabibu-Server/config"
+	"github.com/tabibumrs/tabibu-server/cli"
+	"github.com/tabibumrs/tabibu-server/config"
 	"github.com/spf13/cobra"
 )
 
@@ -25,6 +25,11 @@ func Cmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "server",
 		Short: "Manage the Tabibu HTTP server",
+		Long: `Manage the Tabibu HTTP server.
+
+start runs the server in the current process (foreground). status/stop/
+restart all talk to an already-running server over its HTTP API — locally
+by default, or against a remote server via --server/--api-key.`,
 	}
 	cmd.AddCommand(
 		startCmd(runFn, cfgFn),
@@ -41,6 +46,17 @@ func startCmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "start",
 		Short: "Start the Tabibu HTTP server",
+		Long: `Start the Tabibu HTTP server in the current process (foreground — use your
+process manager/systemd/Docker restart policy for daemonization, not a
+flag here).
+
+Configuration comes from tabibu.toml (see tabibu config init), resolved
+via --config or the current directory. If the server panics, it's
+automatically restarted in place after a 5-second backoff rather than
+exiting — a normal startup/runtime error (e.g. a bad DB connection
+string) still exits immediately.`,
+		Example: `  tabibu server start
+  tabibu server start --ext-dev-dir ../my-extension`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg := cfgFn()
 			// Merge --ext-dev-dir flag values into config so extension.New()
@@ -63,7 +79,7 @@ func startCmd(runFn RunFn, cfgFn func() *config.Config) *cobra.Command {
 						stopSpinner()
 						logger.Success("Server started on port " + cfg.Server.Port)
 					case <-cmd.Context().Done():
-						stopSpinner()
+						stopSpinner(false) // cancelled before the server reported ready
 					}
 				}()
 
@@ -110,11 +126,14 @@ func statusCmd(localCfg func() *config.Config) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Check if a Tabibu server is responding",
-		Long: `Check the health of a Tabibu server.
+		Long: `Check the health of a Tabibu server via its GET /health endpoint.
 
 Without --server, checks the server configured in tabibu.toml (local mode).
-With --server, checks a named or ad-hoc remote server:
-
+With --server, checks a named or ad-hoc remote server instead. Prints a
+single ✓/✗ line with the resolved URL and reported status — never returns
+a non-nil error just because the server is unreachable, so this is safe
+to use in a polling loop.`,
+		Example: `  tabibu server status
   tabibu server status --server https://tabibu.hospital.org
   tabibu server status --server production  # named in ~/.tabibu-cli.toml`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -128,12 +147,12 @@ With --server, checks a named or ad-hoc remote server:
 			stopSpinner := cli.StartSpinner("Checking server health...")
 			req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, client.BaseURL+"/health", nil)
 			if err != nil {
-				stopSpinner()
+				stopSpinner(false)
 				return fmt.Errorf("server status: %w", err)
 			}
 			httpclient := &http.Client{Timeout: 30 * time.Second}
 			resp, err := httpclient.Do(req)
-			stopSpinner() // stop before printing either outcome — never leave it running
+			stopSpinner(err == nil) // ✓ if reachable, ✗ if not — stop before printing either outcome
 			if err != nil {
 				fmt.Fprintf(cmd.OutOrStdout(), "✗  %s  unreachable (%v)\n", client.BaseURL, err)
 				return nil
@@ -161,8 +180,11 @@ func stopCmd(localCfg func() *config.Config) *cobra.Command {
 	return &cobra.Command{
 		Use:   "stop",
 		Short: "Gracefully stop a running Tabibu server",
-		Long: `Send a graceful shutdown signal via the server's API.
+		Long: `Send a graceful shutdown signal via the server's API — the server drains
+in-flight requests before exiting, same as SIGTERM.
 Requires an API key (--api-key or configured in ~/.tabibu-cli.toml).`,
+		Example: `  tabibu server stop --api-key sk_...
+  tabibu server stop --server production`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c := localCfg()
 			client, err := cli.ResolveRemoteClient(cmd, fmt.Sprintf("http://localhost:%s", c.Server.Port))
@@ -177,7 +199,7 @@ Requires an API key (--api-key or configured in ~/.tabibu-cli.toml).`,
 				return fmt.Errorf("server stop: %w", err)
 			}
 			defer resp.Body.Close()
-			return cli.CheckResponse(resp, "stop signal sent")
+			return cli.CheckResponse(cmd, resp, "stop signal sent")
 		},
 	}
 }
@@ -187,8 +209,11 @@ func restartCmd(localCfg func() *config.Config) *cobra.Command {
 		Use:   "restart",
 		Short: "Restart a running Tabibu server in-place (re-reads config)",
 		Long: `Send a restart signal via the server's API.
-The server re-execs itself in-place (same PID, fresh config, connections dropped).
+The server re-execs itself in-place (same PID, fresh config, connections
+dropped — any in-flight request is cut off, unlike stop's graceful drain).
 Requires an API key.`,
+		Example: `  tabibu server restart --api-key sk_...
+  tabibu server restart --server production`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c := localCfg()
 			client, err := cli.ResolveRemoteClient(cmd, fmt.Sprintf("http://localhost:%s", c.Server.Port))
@@ -203,7 +228,7 @@ Requires an API key.`,
 				return fmt.Errorf("server restart: %w", err)
 			}
 			defer resp.Body.Close()
-			return cli.CheckResponse(resp, "restart signal sent")
+			return cli.CheckResponse(cmd, resp, "restart signal sent")
 		},
 	}
 }

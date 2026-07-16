@@ -6,7 +6,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/cmd"
+	"github.com/tabibumrs/tabibu-server/cmd"
 )
 
 func main() {

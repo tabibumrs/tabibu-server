@@ -3,7 +3,8 @@ package models
 import (
 	"time"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
@@ -37,6 +38,21 @@ type Person struct {
 
 func (Person) TableName() string { return "persons" }
 
+// ListFilters is ListPersons' filter set — kept next to the sibling
+// ListSortOptions/ListFilterOptions declarations so a new Where(...) clause
+// in repo.ListPersons has an obvious local reminder to update them too.
+type ListFilters struct {
+	Query string
+}
+
+var ListSortOptions = []listquery.SortOption{
+	{Field: "created_at", Label: "Registration date"},
+}
+
+var ListFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: "string", Label: "Search by name, email, or phone"},
+}
+
 type PersonAddress struct {
 	ID           int64    `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
 	PersonID     string   `json:"person_id" gorm:"column:person_id;type:uuid"`
@@ -59,6 +75,10 @@ type PersonAddress struct {
 
 func (PersonAddress) TableName() string { return "person_addresses" }
 
+var PersonAddressSortOptions = []listquery.SortOption{
+	{Field: "id", Label: "Creation order"},
+}
+
 type PersonAttribute struct {
 	ID              int64  `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
 	PersonID        string `json:"person_id" gorm:"column:person_id;type:uuid"`
@@ -68,6 +88,10 @@ type PersonAttribute struct {
 }
 
 func (PersonAttribute) TableName() string { return "person_attributes" }
+
+var PersonAttributeSortOptions = []listquery.SortOption{
+	{Field: "id", Label: "Creation order"},
+}
 
 type PersonAttributeType struct {
 	ID            int                `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
@@ -102,3 +126,17 @@ type RelationshipType struct {
 }
 
 func (RelationshipType) TableName() string { return "relationship_types" }
+
+// NextOfKinRequest creates both the kin's own Person row and a Relationship
+// linking them to an existing person in one call — see repo.CreateNextOfKin.
+type NextOfKinRequest struct {
+	GivenName          string `json:"given_name"  pine:"required"`
+	FamilyName         string `json:"family_name" pine:"required"`
+	Phone              string `json:"phone"       pine:"required"`
+	IsEmergencyContact bool   `json:"is_emergency_contact"`
+}
+
+type NextOfKinResult struct {
+	Person       Person       `json:"person"`
+	Relationship Relationship `json:"relationship"`
+}

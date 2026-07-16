@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/cli"
+	"github.com/tabibumrs/tabibu-server/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -100,6 +100,17 @@ func usersCreateCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "create",
 		Short: "Create a person and linked user account in one step",
+		Long: `Create a person record and a linked user account in a single atomic
+transaction — the fast path for provisioning staff, vs. calling
+tabibu persons create separately and linking a user by hand.
+
+Requires an API key. --role and --department must already exist —
+on a fresh install, role 1 / department 1 ("Administration") are
+seeded automatically by the first tabibu api-key create.`,
+		Example: `  tabibu admin users create \
+    --given-name Jane --family-name Doe --sex female \
+    --username jdoe --password 'ChangeMe1!' \
+    --role 1 --department 1`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -151,23 +162,38 @@ func usersCreateCmd() *cobra.Command {
 func usersListCmd() *cobra.Command {
 	var query string
 	var roleID int
+	var pg cli.PaginationFlags
 	c := &cobra.Command{
 		Use:   "list",
-		Short: "List users, optionally filtering by name/username/email",
+		Short: "List users, optionally filtering by name/username/email and role",
+		Long: `List users, optionally filtering by name/username/email and role.
+
+Filters:
+  --query   substring match against given name, family name, username, or email
+  --role    exact match against role ID
+
+Results are paginated (20 per page by default). Use --page/--per-page to
+move through the list, and --sort/--order to change how it's ordered.
+
+Add --extract data to print only the rows, or --extract options.meta to
+just check pagination state — see 'tabibu --help' for the full flag.`,
+		Example: `  tabibu admin users list
+  tabibu admin users list --query jane --role 2
+  tabibu admin users list --sort username --order asc --per-page 50
+  tabibu admin users list --page 2`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
 				return err
 			}
-			path := "/admin/users"
-			sep := "?"
+			v := pg.Values()
 			if query != "" {
-				path += sep + "query=" + query
-				sep = "&"
+				v.Set("query", query)
 			}
 			if roleID != 0 {
-				path += sep + "role=" + fmt.Sprint(roleID)
+				v.Set("role", fmt.Sprint(roleID))
 			}
+			path := cli.WithQuery("/admin/users", v)
 			resp, err := client.Do(http.MethodGet, path, nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users list: %w", err)
@@ -178,6 +204,7 @@ func usersListCmd() *cobra.Command {
 	}
 	c.Flags().StringVar(&query, "query", "", "search by name, username or email")
 	c.Flags().IntVar(&roleID, "role", 0, "filter by role ID")
+	cli.AddPaginationFlags(c, &pg, ": created_at, username")
 	return c
 }
 
@@ -186,7 +213,11 @@ func usersGetCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "get [id]",
 		Short: "Get a user by ID, --username, or --email",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Get a single user record, identified any of three ways — a positional
+UUID, --username, or --email. --username wins if more than one is given.`,
+		Example: `  tabibu admin users get 3f9a1c2e-...
+  tabibu admin users get --username jdoe`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -217,6 +248,7 @@ func usersGetByEmailCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "get-by-email",
 		Short: "Get a user by email address",
+		Long:  `Get a single user by their linked person's email address (exact match).`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -240,7 +272,11 @@ func usersResetPasswordCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "reset-password [id]",
 		Short: "Reset a user's password, identified by ID, --username, or --email",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Set a new password for a user, identified by a positional UUID,
+--username, or --email. No current-password confirmation — this is an
+admin override, not the user's own self-service change. Server-side policy still applies: at
+least 8 characters, containing both a letter and a digit.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -260,7 +296,7 @@ func usersResetPasswordCmd() *cobra.Command {
 				return fmt.Errorf("users reset-password: %w", err)
 			}
 			defer resp.Body.Close()
-			return cli.CheckResponse(resp, "password reset")
+			return cli.CheckResponse(cmd, resp, "password reset")
 		},
 	}
 	c.Flags().StringVar(&password, "password", "", "new password")
@@ -274,7 +310,12 @@ func usersUnlockCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "unlock [id]",
 		Short: "Clear an account's failed-login count and lockout, identified by ID, --username, or --email",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Reset a user's failed-login counter and clear any active lockout.
+
+A locked-out user cannot unlock themselves by definition, so this is
+always an admin/API-key action, never self-service — the server locks
+an account for 15 minutes after 5 consecutive failed logins.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -293,7 +334,7 @@ func usersUnlockCmd() *cobra.Command {
 				return fmt.Errorf("users unlock: %w", err)
 			}
 			defer resp.Body.Close()
-			return cli.CheckResponse(resp, "user unlocked")
+			return cli.CheckResponse(cmd, resp, "user unlocked")
 		},
 	}
 	addUserLookupFlags(c, &username, &email)
@@ -305,6 +346,7 @@ func usersActivateCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "activate [id]",
 		Short: "Activate a user account, identified by ID, --username, or --email",
+		Long:  `Set is_active = true, restoring an account's ability to log in.`,
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
@@ -324,7 +366,7 @@ func usersActivateCmd() *cobra.Command {
 				return fmt.Errorf("users activate: %w", err)
 			}
 			defer resp.Body.Close()
-			return cli.CheckResponse(resp, "user activated")
+			return cli.CheckResponse(cmd, resp, "user activated")
 		},
 	}
 	addUserLookupFlags(c, &username, &email)
@@ -336,7 +378,10 @@ func usersDeactivateCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "deactivate [id]",
 		Short: "Deactivate a user account, identified by ID, --username, or --email",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Set is_active = false, blocking future logins immediately — existing
+sessions/tokens already issued are not revoked and remain valid until
+they expire on their own.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -355,7 +400,7 @@ func usersDeactivateCmd() *cobra.Command {
 				return fmt.Errorf("users deactivate: %w", err)
 			}
 			defer resp.Body.Close()
-			return cli.CheckResponse(resp, "user deactivated")
+			return cli.CheckResponse(cmd, resp, "user deactivated")
 		},
 	}
 	addUserLookupFlags(c, &username, &email)

@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 )
 
 // GetCapabilities returns the RBAC-filtered capability set for the current user.

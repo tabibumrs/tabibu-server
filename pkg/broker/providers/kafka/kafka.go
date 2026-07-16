@@ -9,9 +9,9 @@ import (
 	"github.com/BryanMwangi/pine/logger"
 	kafkago "github.com/segmentio/kafka-go"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/offline"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
+	"github.com/tabibumrs/tabibu-server/pkg/netstatus"
+	"github.com/tabibumrs/tabibu-server/pkg/offline"
 )
 
 type kafkaBroker struct {

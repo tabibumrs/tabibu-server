@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/cli"
+	"github.com/tabibumrs/tabibu-server/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -15,6 +15,10 @@ func Cmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "patients",
 		Short: "Manage patient records",
+		Long: `Manage patients — clinical records layered on top of a person's core
+demographics. register creates the underlying person and the patient
+record together in one call; use tabibu persons create instead only if
+you want a bare demographic record with no patient role attached.`,
 	}
 	cmd.AddCommand(patientsRegisterCmd(), patientsListCmd(), patientsGetCmd())
 	return cmd
@@ -30,6 +34,13 @@ func patientsRegisterCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "register",
 		Short: "Register a new patient",
+		Long: `Create the underlying person and the linked patient record together in
+one atomic call — the normal way to register a new patient, vs. calling
+tabibu persons create and linking a patient row by hand.
+
+Requires an API key.`,
+		Example: `  tabibu patients register \
+    --given-name Jane --family-name Doe --sex female --birthdate 1990-05-14`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -78,19 +89,42 @@ func patientsRegisterCmd() *cobra.Command {
 }
 
 func patientsListCmd() *cobra.Command {
-	var query string
+	var query, identifier string
+	var pg cli.PaginationFlags
 	c := &cobra.Command{
 		Use:   "list",
-		Short: "List patients, optionally filtering by name",
+		Short: "List patients, optionally filtering by name/phone or identifier",
+		Long: `List patients, optionally filtering by name/phone or identifier.
+
+Filters (combine freely — a phone-number substring can never accidentally
+match an ID number or vice versa, since they're separate params):
+  --query        substring match against name or phone
+  --identifier   substring match against a registered National ID/Passport/
+                 Birth Certificate number
+
+Results are paginated (20 per page by default). Use --page/--per-page to
+move through the list, and --sort/--order to change how it's ordered
+(created_at is the only sortable field today).
+
+Add --extract data to print only the rows, or --extract options.meta to
+just check pagination state — see 'tabibu --help' for the full flag.`,
+		Example: `  tabibu patients list
+  tabibu patients list --query jane
+  tabibu patients list --identifier 12345678
+  tabibu patients list --sort created_at --order asc --per-page 50`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
 				return err
 			}
-			path := "/patients/"
+			v := pg.Values()
 			if query != "" {
-				path += "?query=" + query
+				v.Set("query", query)
 			}
+			if identifier != "" {
+				v.Set("identifier", identifier)
+			}
+			path := cli.WithQuery("/patients/", v)
 			resp, err := client.Do(http.MethodGet, path, nil, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("patients list: %w", err)
@@ -99,14 +133,17 @@ func patientsListCmd() *cobra.Command {
 			return cli.PrintJSON(cmd, resp)
 		},
 	}
-	c.Flags().StringVar(&query, "query", "", "search by name")
+	c.Flags().StringVar(&query, "query", "", "search by name or phone")
+	c.Flags().StringVar(&identifier, "identifier", "", "search by National ID/Passport/Birth Certificate number")
+	cli.AddPaginationFlags(c, &pg, ": created_at")
 	return c
 }
 
 func patientsGetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "get <id>",
+		Use:   "get ID",
 		Short: "Get a patient by UUID",
+		Long:  `Get a single patient record by UUID (see patients list to find one).`,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)

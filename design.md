@@ -185,11 +185,31 @@ func New(deps module.Deps) *Module {
 func (m *Module) Service() Service { return m.Repository }
 ```
 
+A module that needs one or more other modules' Services declares its own `Deps` struct —
+the same shape as a module's `Config` struct (e.g. `concepts.Config`), just carrying `Service`
+interfaces instead of scalar settings — and takes it as a second constructor argument. This is
+the convention to use, in preference to a one-off `NewWith<Dep>` constructor per dependency
+combination: it reads clearly at the call site via named fields, and adding a dependency later
+is one new struct field, never a constructor rename.
+
+```go
+// billing/billing.go
+type Deps struct {
+    Patients patients.Service
+}
+
+func New(deps module.Deps, d Deps) *Module {
+    return &Module{
+        Repository: repo.New(deps.DB, d.Patients),
+    }
+}
+```
+
 A consuming module in `cmd.go`:
 
 ```go
 patientsMod := patients.New(deps)
-billingMod  := billing.NewWithPatients(deps, patientsMod.Service())
+billingMod  := billing.New(deps, billing.Deps{Patients: patientsMod.Service()})
 ```
 
 **Rule:** consumers depend on `patients.Service` (the interface). They never import
@@ -315,8 +335,20 @@ the relevant factory in `cmd/server.go`, and document the new config key in `con
 - Handlers and services only ever see domain types either way — the GORM tags on a 1:1 domain
   struct don't leak into the HTTP layer, they just avoid a redundant mirror struct.
 - **Transactions** — `r.db.Transaction(func(tx *gorm.DB) error {...})`. No manual Begin/Commit.
-- **Soft deletes** — the schema uses a `voided bool` column. Filter with
-  `WHERE voided = false`; do **not** use GORM's built-in `DeletedAt` soft-delete.
+- **Soft deletes** — two conventions, both "bool, never `DeletedAt`," split by what the row is:
+  - **`voided bool`** — transactional/clinical-fact tables (patients, visits, encounters, obs,
+    orders, bills, ...). Filter with `WHERE voided = false`. Write paths use a `Void<Entity>`
+    repo method (e.g. `VoidPatient`, `VoidPerson`) that also sets `voided_by`/`date_voided`/
+    `void_reason` when the table has those columns (§19) — see `modules/patients/repo/void.go`
+    for the pattern. `Void<Entity>` is the naming convention for new soft-delete write paths;
+    `extension.DeleteExtension` predates it and isn't being renamed.
+  - **`retired bool`** — lookup/reference/catalog tables (roles, concept classes, identifier
+    types, visit types, ...) — "deactivate this definition," not "delete this record." Filter
+    with `WHERE retired = false`. Not every table has either column: append-only ledgers
+    (`audit_logs`, payment/transaction tables) are intentionally immutable, and a handful of
+    small fixed catalogs (`concept_datatypes`, `roles`) have neither — confirm against
+    `tabibu_schema.sql` before assuming a table should have one.
+  - **Never** GORM's built-in `DeletedAt` soft-delete, for either convention.
 - **UUIDs** — generate with `uuid.New().String()` (type `string`); store as `type:uuid` in the
   GORM tag. No `[16]byte` scanning needed.
 - **Error wrapping** — `fmt.Errorf("<module>: <operation>: %w", err)`. Include the module name
@@ -1347,3 +1379,84 @@ The SDK handles heartbeats, service request plumbing, and action dispatch boiler
 
 When the server-side `persons.models.Person` struct gains new fields, `sdk/patients.go`
 must be updated to match — it is a client-side mirror of the server's JSON output.
+
+---
+
+## 21. Pagination, filtering, and sorting (list endpoints)
+
+Every `List*` repo method returns the same shape — `pkg/listquery.Page[T]`, a generic so no
+module writes its own per-endpoint pagination wrapper:
+
+```json
+{
+  "data": [ { "...": "..." } ],
+  "options": {
+    "meta": { "page": 1, "per_page": 20, "total": 143, "total_pages": 8 },
+    "sort_fields": [ { "field": "created_at", "label": "Registration date" } ],
+    "filters": [ { "field": "query", "type": "string", "label": "Search by name or phone" } ]
+  }
+}
+```
+
+`options` is self-describing on purpose — a client fetches one list response and knows both
+the current page and what filters/sort fields this endpoint supports, instead of hardcoding
+either side. The same idea already used for `GET /concepts/sets/:uuid/members` (discoverable
+vitals) and `GET /enums` (discoverable enum values).
+
+### `pkg/listquery`
+
+```go
+// Params — a validated page/per_page/sort/order request.
+type Params struct {
+    Page, PerPage int
+    Sort          string
+    Order         SortOrder // typed "asc"/"desc", not a bare string
+}
+
+func ParseParams(c *pine.Ctx, sortable []string, defaultSort string, defaultOrder SortOrder) (Params, error)
+```
+
+`ParseParams` reads `?page=&per_page=&sort=&order=` from the query string, applying defaults
+(`page=1`, `per_page=20`) and validating against the caller's own `sortable` whitelist. An
+invalid `page`/`per_page`/`sort`/`order` returns an `apierr`-coded 400 (`CodeInvalidPageParam`
+etc.); `per_page` above `MaxPerPage` (100) is silently clamped, never rejected — a client
+asking for "too much" isn't a bug the way a malformed value is. Handlers propagate the error
+directly: `p, err := listquery.ParseParams(...); if err != nil { return err }` — same idiom as
+`h.Error(...)`, since the response is already written.
+
+### Repo method pattern
+
+```go
+ListX(ctx context.Context, filters models.ListFilters, p listquery.Params) (listquery.Page[models.X], error)
+```
+
+- **Filters + declared options live next to the repo code that implements them** — a
+  `ListFilters` struct plus `ListSortOptions`/`ListFilterOptions` vars declared in the same
+  module's `models/` package (or `repo/models.go` for a cross-table projection, e.g.
+  `admin.UserWithPerson`), right beside the `Where(...)` clauses that use them. A new filter
+  added to the query without updating its sibling `FilterOption` is an obvious local diff, not
+  drift across two far-apart files.
+- **Build the filtered query twice** — once for `Count`, once for `Find`/`Scan` with
+  `Order`/`Limit`/`Offset` — from a private helper (`r.listXQuery(filters) *gorm.DB`) or via
+  `.Session(&gorm.Session{})`. Never reuse one `*gorm.DB` chain for both; GORM's chain mutation
+  leaks conditions from one into the other.
+- **Never format `p.Sort` directly into SQL**, even though `ParseParams` already whitelisted it
+  against `sortable`. Map it through a `map[string]string` of public field name → concrete SQL
+  column first — belt and suspenders against injection. `p.Order` is safe to interpolate
+  directly; `ParseParams` only ever produces the literal `"asc"`/`"desc"`.
+- **An internal (non-HTTP) caller that needs every row**, not one page — e.g.
+  `clinical.RecordVitals` validating against the full Vital Signs set, or the extension
+  supervisor's startup sweep — constructs `listquery.Params{Page: listquery.DefaultPage,
+  PerPage: listquery.MaxPerPage, ...}` explicitly rather than a bare loop or a second
+  unpaginated method. `MaxPerPage` is the contract's own ceiling for "give me everything
+  reasonable," so this stays inside the same envelope every other caller uses.
+
+### `Void<Entity>` write methods
+
+New soft-delete write paths are added only for resources that already have a full
+Create+Get/List API — see §7's `voided bool` bullet for the naming convention and the
+`voided_by`/`date_voided`/`void_reason` audit-field pattern. `DELETE /<resource>/:id` takes an
+optional `?reason=` query param (not a JSON body — no other `DELETE` route in the codebase
+expects one), reads `voided_by` from `claims.UserID`, and returns `204 No Content`. A second
+void on an already-voided row 404s rather than silently succeeding (repo methods check
+`RowsAffected`).

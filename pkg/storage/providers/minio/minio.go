@@ -9,9 +9,9 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/offline"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage"
+	"github.com/tabibumrs/tabibu-server/pkg/netstatus"
+	"github.com/tabibumrs/tabibu-server/pkg/offline"
+	"github.com/tabibumrs/tabibu-server/pkg/storage"
 )
 
 type store struct {

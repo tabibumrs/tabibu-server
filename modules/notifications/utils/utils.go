@@ -1,6 +1,6 @@
 package utils
 
-import "github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/models"
+import "github.com/tabibumrs/tabibu-server/modules/notifications/models"
 
 func ConstructActionPayload(actionType, module string, params map[string]any) *models.NotificationAction {
 	return &models.NotificationAction{

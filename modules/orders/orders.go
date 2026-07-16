@@ -2,9 +2,9 @@ package orders
 
 import (
 	"github.com/BryanMwangi/pine"
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/orders/repo"
-	_ "github.com/Nexus-Labs-254/Tabibu-Server/modules/orders/privileges"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/orders/repo"
+	_ "github.com/tabibumrs/tabibu-server/modules/orders/privileges"
 )
 
 type Service = repo.Repository

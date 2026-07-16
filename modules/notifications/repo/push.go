@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/models"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/models"
 )
 
 func (r *Repo) GetPushTokensByPersonID(ctx context.Context, personID string) ([]models.PushNotificationData, error) {

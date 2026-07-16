@@ -7,32 +7,49 @@ import (
 	"os"
 	"time"
 
-	clidb "github.com/Nexus-Labs-254/Tabibu-Server/cli/db"
-	serverconfig "github.com/Nexus-Labs-254/Tabibu-Server/config"
+	cli "github.com/tabibumrs/tabibu-server/cli"
+	clidb "github.com/tabibumrs/tabibu-server/cli/db"
+	serverconfig "github.com/tabibumrs/tabibu-server/config"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
 )
 
 // Cmd returns the `tabibu api-key` subtree.
-func Cmd(cfgFile *string, cfgFn func() *serverconfig.Config) *cobra.Command {
+func Cmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "api-key",
 		Short: "Manage CLI/SDK API keys",
+		Long: `Manage API keys stored in tabibu.toml — the credential used by CLI/SDK
+callers on the server's /v1/api/... prefix (distinct from the JWT/cookie
+auth used by app clients). All three subcommands read/write tabibu.toml
+directly; none require the server to be running.
+
+Rotation has no built-in overlap window: create the new key, switch every
+caller over, confirm they all work, only then revoke the old one.`,
 	}
 	cmd.AddCommand(
-		createCmd(cfgFile, cfgFn),
-		listCmd(cfgFile),
-		revokeCmd(cfgFile),
+		createCmd(cfgFn),
+		listCmd(cfgFn),
+		revokeCmd(cfgFn),
 	)
 	return cmd
 }
 
-func createCmd(cfgFile *string, cfgFn func() *serverconfig.Config) *cobra.Command {
+func createCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	var label string
 	var dbURLFlag string
 	c := &cobra.Command{
 		Use:   "create",
 		Short: "Generate a new API key and add it to tabibu.toml",
+		Long: `Generate a new sk_-prefixed API key, append it to tabibu.toml, and print
+it once — it is never shown again, so store it immediately.
+
+Also idempotently bootstraps the four rows every Tabibu instance needs
+(Administration role/department, system person/user — same as
+tabibu db bootstrap) if a database URL is resolvable, so this is safe to
+use as the very first command on a fresh install.`,
+		Example: `  tabibu api-key create --label "admin-setup"
+  tabibu api-key create --label ci --db-url postgres://localhost:5432/tabibu`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dbURL := dbURLFlag
 			if dbURL == "" {
@@ -59,7 +76,7 @@ func createCmd(cfgFile *string, cfgFn func() *serverconfig.Config) *cobra.Comman
 				CreatedAt: time.Now().UTC().Format(time.RFC3339),
 			}
 
-			if err := appendAPIKey(cfgFile, entry); err != nil {
+			if err := appendAPIKey(&cfgFn().ConfigFilePath, entry); err != nil {
 				return err
 			}
 
@@ -74,12 +91,16 @@ func createCmd(cfgFile *string, cfgFn func() *serverconfig.Config) *cobra.Comman
 	return c
 }
 
-func listCmd(cfgFile *string) *cobra.Command {
+func listCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List all API keys (prefix + label only, never the full key)",
+		Long: `List every API key in tabibu.toml as a prefix + label + creation time table.
+The full key is never stored anywhere retrievable after creation — only
+enough of the prefix to identify which key is which, e.g. when deciding
+what to pass to revoke.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			path := resolveConfigPath(cfgFile)
+			path := cli.ResolveConfigPath(&cfgFn().ConfigFilePath)
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return fmt.Errorf("api-key list: read %s: %w", path, err)
@@ -108,14 +129,20 @@ func listCmd(cfgFile *string) *cobra.Command {
 	}
 }
 
-func revokeCmd(cfgFile *string) *cobra.Command {
+func revokeCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	return &cobra.Command{
-		Use:   "revoke <key-prefix>",
+		Use:   "revoke KEY-PREFIX",
 		Short: "Remove an API key from tabibu.toml",
-		Args:  cobra.ExactArgs(1),
+		Long: `Remove every key in tabibu.toml whose value starts with KEY-PREFIX. Takes
+effect on the very next request — no server restart needed. Revoking a key
+before every caller has switched to a replacement causes an outage for
+whichever caller hasn't switched yet.`,
+		Args: cobra.ExactArgs(1),
+		Example: `  tabibu api-key list              # find the prefix to revoke
+  tabibu api-key revoke sk_a1b2c3`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prefix := args[0]
-			path := resolveConfigPath(cfgFile)
+			path := cli.ResolveConfigPath(&cfgFn().ConfigFilePath)
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return fmt.Errorf("api-key revoke: read %s: %w", path, err)
@@ -159,7 +186,7 @@ func revokeCmd(cfgFile *string) *cobra.Command {
 }
 
 func appendAPIKey(cfgFile *string, entry serverconfig.APIKeyEntry) error {
-	path := resolveConfigPath(cfgFile)
+	path := cli.ResolveConfigPath(cfgFile)
 	var doc map[string]interface{}
 	if data, err := os.ReadFile(path); err == nil {
 		_ = toml.Unmarshal(data, &doc)
@@ -179,11 +206,4 @@ func appendAPIKey(cfgFile *string, entry serverconfig.APIKeyEntry) error {
 		return fmt.Errorf("api-key create: marshal config: %w", err)
 	}
 	return os.WriteFile(path, out, 0600)
-}
-
-func resolveConfigPath(cfgFile *string) string {
-	if cfgFile != nil && *cfgFile != "" {
-		return *cfgFile
-	}
-	return "tabibu.toml"
 }

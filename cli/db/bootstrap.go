@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	serverconfig "github.com/Nexus-Labs-254/Tabibu-Server/config"
+	serverconfig "github.com/tabibumrs/tabibu-server/config"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/bcrypt"
@@ -27,7 +27,12 @@ the server can start:
   - System person             (persons,     id=00000000-0000-0000-0000-000000000000)
   - System user               (users,       id=00000000-0000-0000-0000-000000000000)
 
-Safe to run multiple times — existing rows are never modified.`,
+Safe to run multiple times — existing rows are never modified. tabibu
+api-key create already calls this automatically, so most installs never
+need to run it directly — it's here for cases where you want the seed
+rows in place before generating a key (e.g. scripting a full install).`,
+		Example: `  tabibu db bootstrap
+  tabibu db bootstrap --db-url postgres://localhost:5432/tabibu`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			url := resolveDBURL(dbURL, cfgFn)
 			if url == "" {

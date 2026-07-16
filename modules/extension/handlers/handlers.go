@@ -3,10 +3,10 @@ package handlers
 import (
 	"sync"
 
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
-	pkgextension "github.com/Nexus-Labs-254/Tabibu-Server/pkg/extension"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/extension/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
+	pkgextension "github.com/tabibumrs/tabibu-server/pkg/extension"
 )
 
 type Handler struct {

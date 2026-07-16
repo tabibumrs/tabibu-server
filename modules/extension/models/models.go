@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 	"github.com/google/uuid"
 )
 
@@ -34,3 +35,20 @@ type Extension struct {
 }
 
 func (Extension) TableName() string { return "extensions" }
+
+// ListFilters is ListExtensions' filter set — kept next to the sibling
+// ListSortOptions/ListFilterOptions declarations so a new Where(...) clause
+// in repo.ListExtensions has an obvious local reminder to update them too.
+type ListFilters struct {
+	Category    string
+	EnabledOnly bool
+}
+
+var ListSortOptions = []listquery.SortOption{
+	{Field: "name", Label: "Extension name"},
+}
+
+var ListFilterOptions = []listquery.FilterOption{
+	{Field: "category", Type: "string", Label: "Filter by category"},
+	{Field: "enabled", Type: "bool", Label: "Show only enabled extensions"},
+}

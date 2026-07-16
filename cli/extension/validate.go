@@ -49,7 +49,13 @@ func validateCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "validate [manifest.toml]",
 		Short: "Validate a local extension manifest",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Check a manifest.toml (default: ./manifest.toml) for the required fields
+(name, version, category, author, runtime.binary) and print ✓/✗ per field,
+plus a warning if extension.ui.has_ui is set without a dev_port. Purely
+local — no server call, doesn't require the extension to be installed.`,
+		Example: `  tabibu extension validate
+  tabibu extension validate ./my-extension/manifest.toml`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := "manifest.toml"
 			if len(args) > 0 {
@@ -81,21 +87,21 @@ func validateCmd() *cobra.Command {
 			ok := true
 			for _, f := range required {
 				if f.value == "" {
-					fmt.Printf("✗ %s — missing\n", f.label)
+					fmt.Fprintf(cmd.OutOrStdout(), "✗ %s — missing\n", f.label)
 					ok = false
 				} else {
-					fmt.Printf("✓ %s = %q\n", f.label, f.value)
+					fmt.Fprintf(cmd.OutOrStdout(), "✓ %s = %q\n", f.label, f.value)
 				}
 			}
 
 			if ext.UI.HasUI && ext.UI.DevPort == 0 {
-				fmt.Println("⚠ extension.ui.has_ui = true but extension.ui.dev_port is not set (needed for dev hot-reload)")
+				fmt.Fprintln(cmd.OutOrStdout(), "⚠ extension.ui.has_ui = true but extension.ui.dev_port is not set (needed for dev hot-reload)")
 			}
 
 			if !ok {
 				return fmt.Errorf("manifest has validation errors")
 			}
-			fmt.Println("Manifest is valid.")
+			fmt.Fprintln(cmd.OutOrStdout(), "Manifest is valid.")
 			return nil
 		},
 	}

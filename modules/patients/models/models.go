@@ -3,14 +3,11 @@ package models
 import (
 	"time"
 
-	personsmodels "github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+	personsmodels "github.com/tabibumrs/tabibu-server/modules/persons/models"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
-// Patient maps 1:1 to the patients table — GORM tags live directly on the
-// domain struct per §13 of design.md. The associated Person (persons table,
-// shared primary key) is the persons module's own Person type, loaded via
-// GORM's has-one association (Preload("Person")) rather than duplicated here.
 type Patient struct {
 	ID            string               `json:"id" gorm:"primaryKey;column:id;type:uuid"`
 	BloodGroup    *enums.BloodGroup    `json:"blood_group,omitempty" gorm:"column:blood_group"`
@@ -26,6 +23,23 @@ type Patient struct {
 
 func (Patient) TableName() string { return "patients" }
 
+// ListFilters is ListPatients' filter set — kept next to the sibling
+// ListSortOptions/ListFilterOptions declarations below so a new Where(...)
+// clause in repo.ListPatients has an obvious local reminder to update them too.
+type ListFilters struct {
+	Query      string
+	Identifier string
+}
+
+var ListSortOptions = []listquery.SortOption{
+	{Field: "created_at", Label: "Registration date"},
+}
+
+var ListFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: "string", Label: "Search by name or phone"},
+	{Field: "identifier", Type: "string", Label: "Search by National ID/Passport/Birth Certificate number"},
+}
+
 type RegisterRequest struct {
 	GivenName          string            `json:"given_name"          pine:"required"`
 	MiddleName         string            `json:"middle_name"`
@@ -40,9 +54,6 @@ type RegisterRequest struct {
 	AltPhone           string            `json:"alt_phone"`
 	Email              string            `json:"email"`
 }
-
-// The structs below map 1:1 to their DB tables — GORM tags are included directly
-// on the domain model per §13 of design.md.
 
 type PatientIdentifierType struct {
 	ID          int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
@@ -68,6 +79,10 @@ type PatientIdentifier struct {
 }
 
 func (PatientIdentifier) TableName() string { return "patient_identifiers" }
+
+var PatientIdentifierSortOptions = []listquery.SortOption{
+	{Field: "id", Label: "Creation order"},
+}
 
 type PatientCondition struct {
 	ID                int64                 `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
@@ -103,6 +118,10 @@ type PatientQueue struct {
 }
 
 func (PatientQueue) TableName() string { return "patient_queues" }
+
+var PatientQueueSortOptions = []listquery.SortOption{
+	{Field: "created_at", Label: "Queued at"},
+}
 
 type PatientDevice struct {
 	ID             int64            `json:"id" gorm:"primaryKey;column:id;autoIncrement"`

@@ -7,8 +7,8 @@ import (
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/google/uuid"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
+	"github.com/tabibumrs/tabibu-server/pkg/netstatus"
 )
 
 const topicBroker = "offline_broker"

@@ -3,9 +3,9 @@ package handlers
 import (
 	"time"
 
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/admin/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 )
 
 type Handler struct {

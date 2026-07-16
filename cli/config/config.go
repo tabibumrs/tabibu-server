@@ -5,30 +5,41 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/cli"
-	serverconfig "github.com/Nexus-Labs-254/Tabibu-Server/config"
+	"github.com/tabibumrs/tabibu-server/cli"
+	serverconfig "github.com/tabibumrs/tabibu-server/config"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 )
 
 // Cmd returns the `tabibu config` subtree.
-func Cmd(cfgFile *string) *cobra.Command {
+func Cmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
-		Short: "Manage Tabibu server configuration",
+		Short: "Manage Tabibu cli and server configuration",
+		Long: `Manage Tabibu configuration files — two distinct ones:
+
+  tabibu.toml         the server's own config (database URL, ports, provider
+                       settings, ...). init/get/set/validate all operate on
+                       this file.
+  ~/.tabibu-cli.toml   this CLI's own config (named remote servers + their
+                       API keys, so you don't need --server/--api-key on
+                       every invocation). init-cli writes this one.
+
+Every subcommand here reads/writes local files directly — none of them
+call a running server.`,
 	}
 	cmd.AddCommand(
-		initCmd(cfgFile),
+		initCmd(cfgFn),
 		initCLICmd(),
 		getCmd(),
-		setCmd(cfgFile),
-		validateCmd(cfgFile),
+		setCmd(cfgFn),
+		validateCmd(cfgFn),
 	)
 	return cmd
 }
 
-func initCmd(cfgFile *string) *cobra.Command {
+func initCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	var force bool
 	var dir string
 	c := &cobra.Command{
@@ -37,16 +48,16 @@ func initCmd(cfgFile *string) *cobra.Command {
 		Long: `Generate a starter tabibu.toml with commented defaults.
 
 Path resolution (first wins):
-  1. --config <full-path>  global flag — explicit file path
-  2. --dir <directory>     writes tabibu.toml inside the given directory
-  3. ./tabibu.toml         default (current working directory)
+  1. --config (the global flag) — explicit file path
+  2. --dir                      — writes tabibu.toml inside the given directory
+  3. (default)                  — ./tabibu.toml in the current working directory
 
-Examples:
-  tabibu config init                          # ./tabibu.toml
-  tabibu config init --dir /etc/tabibu       # /etc/tabibu/tabibu.toml  (Docker volume)
+Refuses to overwrite an existing file unless --force is also given.`,
+		Example: `  tabibu config init                    # ./tabibu.toml
+  tabibu config init --dir /etc/tabibu  # /etc/tabibu/tabibu.toml (Docker volume)
   tabibu --config /opt/tabibu.toml config init`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			path := resolvePath(cfgFile, dir)
+			path := cli.ResolveConfigPathWithDir(&cfgFn().ConfigFilePath, dir)
 			if _, err := os.Stat(path); err == nil && !force {
 				return fmt.Errorf("%s already exists; use --force to overwrite", path)
 			}
@@ -67,22 +78,14 @@ Examples:
 	return c
 }
 
-// resolvePath determines where to write tabibu.toml.
-// --config (global, full path) wins; then --dir + filename; then CWD default.
-func resolvePath(cfgFile *string, dir string) string {
-	if cfgFile != nil && *cfgFile != "" {
-		return *cfgFile
-	}
-	if dir != "" {
-		return strings.TrimRight(dir, "/") + "/tabibu.toml"
-	}
-	return "tabibu.toml"
-}
-
 func initCLICmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "init-cli",
 		Short: "Generate a starter ~/.tabibu-cli.toml",
+		Long: `Generate a starter ~/.tabibu-cli.toml (mode 600) — the CLI's own config,
+distinct from the server's tabibu.toml. Stores named remote servers (URL +
+API key) so later commands can use --server production instead of passing
+the full URL and key every time. Refuses to overwrite an existing file.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cliCfg, _ := cli.LoadCLIConfig()
 			_ = cliCfg
@@ -104,7 +107,16 @@ func getCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "get [key]",
 		Short: "Print a config value (or all values if no key is given; secrets masked)",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Print one value from tabibu.toml, or the whole file, as parsed by the
+running config loader (env var overrides already applied).
+
+key is a dotted section.field path, e.g. server.port or database.url.
+Secret-shaped keys (jwt_secret, api_key, url, and similar) are always
+masked as *** in the all-values form — get a specific key directly if you
+need the real value.`,
+		Args: cobra.MaximumNArgs(1),
+		Example: `  tabibu config get                # every setting, secrets masked
+  tabibu config get server.port`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				settings := viper.AllSettings()
@@ -123,16 +135,22 @@ func getCmd() *cobra.Command {
 	}
 }
 
-func setCmd(cfgFile *string) *cobra.Command {
+func setCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	var dir string
 	c := &cobra.Command{
-		Use:   "set <key> <value>",
+		Use:   "set KEY VALUE",
 		Short: "Update a config value in tabibu.toml",
-		Args:  cobra.ExactArgs(2),
+		Long: `Update a single key in tabibu.toml directly, without hand-editing the file.
+
+KEY is a dotted section.field path (e.g. server.port, database.url); a key
+with no dot is written at the top level. VALUE is always written as a TOML
+string — for a non-string setting, edit tabibu.toml directly instead.`,
+		Args: cobra.ExactArgs(2),
+		Example: `  tabibu config set server.port 9090
+  tabibu config set database.url postgres://localhost:5432/tabibu`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key, value := args[0], args[1]
-			path := resolvePath(cfgFile, dir)
-
+			path := cli.ResolveConfigPathWithDir(&cfgFn().ConfigFilePath, dir)
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return fmt.Errorf("config set: read %s: %w", path, err)
@@ -169,15 +187,16 @@ func setCmd(cfgFile *string) *cobra.Command {
 	return c
 }
 
-func validateCmd(cfgFile *string) *cobra.Command {
+func validateCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 	return &cobra.Command{
 		Use:   "validate",
 		Short: "Parse and validate tabibu.toml; report errors",
+		Long: `Read tabibu.toml (resolved via --config, or ./tabibu.toml by default) and
+confirm it parses as valid TOML. Reports a parse error with its location
+if the file is malformed; does not check individual setting values beyond
+that — a syntactically valid file with a nonsensical value still passes.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			path := "tabibu.toml"
-			if *cfgFile != "" {
-				path = *cfgFile
-			}
+			path := cli.ResolveConfigPath(&cfgFn().ConfigFilePath)
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return fmt.Errorf("config validate: read %s: %w", path, err)

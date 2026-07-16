@@ -1,8 +1,8 @@
 package handlers
 
 import (
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 )
 
 type Handler struct {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/models"
+	"github.com/tabibumrs/tabibu-server/modules/patients/models"
 )
 
 func (r *Repo) GetPatient(ctx context.Context, id string) (models.Patient, error) {

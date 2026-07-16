@@ -1,7 +1,7 @@
 package repo
 
 import (
-	"github.com/Nexus-Labs-254/Tabibu-Server/db"
+	"github.com/tabibumrs/tabibu-server/db"
 	"gorm.io/gorm"
 )
 

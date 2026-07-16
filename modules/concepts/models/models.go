@@ -3,7 +3,8 @@ package models
 import (
 	"time"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
@@ -11,19 +12,80 @@ import (
 
 type Concept struct {
 	ID             int        `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	UUID           string     `json:"uuid" gorm:"column:uuid;type:uuid"`
+	UUID           string     `json:"uuid" gorm:"column:uuid;type:text"`
 	ConceptClassID int        `json:"concept_class_id" gorm:"column:concept_class_id"`
 	DatatypeID     int        `json:"datatype_id" gorm:"column:datatype_id"`
 	IsSet          bool       `json:"is_set" gorm:"column:is_set"`
 	Version        *string    `json:"version,omitempty" gorm:"column:version"`
 	CreatedAt      time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	CreatedBy      *string    `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
 	UpdatedAt      *time.Time `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
+	UpdatedBy      *string    `json:"updated_by,omitempty" gorm:"column:updated_by;type:uuid"`
 	Retired        bool       `json:"retired" gorm:"column:retired"`
 	RetiredBy      *string    `json:"retired_by,omitempty" gorm:"column:retired_by;type:uuid"`
 	RetireReason   *string    `json:"retire_reason,omitempty" gorm:"column:retire_reason"`
 }
 
 func (Concept) TableName() string { return "concepts" }
+
+// ConceptListItem is ListConcepts' row shape — a read projection joining
+// concepts/concept_names (preferred)/concept_classes/concept_datatypes, for
+// browsing/searching the dictionary in a management UI. Not a table mapping.
+type ConceptListItem struct {
+	ID         int    `json:"id"`
+	UUID       string `json:"uuid"`
+	Name       string `json:"name"`
+	ClassID    int    `json:"class_id"`
+	ClassName  string `json:"class_name"`
+	DatatypeID int    `json:"datatype_id"`
+	Datatype   string `json:"datatype"`
+	IsSet      bool   `json:"is_set"`
+	Retired    bool   `json:"retired"`
+}
+
+// ListConceptsFilters is ListConcepts' filter set — kept next to the sibling
+// ListConceptsSortOptions/ListConceptsFilterOptions declarations so a new
+// Where(...) clause in repo.listConceptsQuery has an obvious local reminder
+// to update them too.
+type ListConceptsFilters struct {
+	Query          string
+	ClassID        int
+	DatatypeID     int
+	IncludeRetired bool
+}
+
+var ListConceptsSortOptions = []listquery.SortOption{
+	{Field: "name", Label: "Preferred name"},
+	{Field: "created_at", Label: "Creation date"},
+}
+
+var ListConceptsFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: "string", Label: "Search by name"},
+	{Field: "class_id", Type: "int", Label: "Filter by concept class id"},
+	{Field: "datatype_id", Type: "int", Label: "Filter by datatype id"},
+	{Field: "include_retired", Type: "bool", Label: "Include retired concepts (excluded by default)"},
+}
+
+// ConceptSetMember is one member of a concept set (e.g. the "Vital Signs"
+// ConvSet), as returned by the set-discovery endpoint — not a table mapping,
+// a read projection joining concepts/concept_names/concept_datatypes/
+// concept_numerics. This is what lets a client discover "what's currently in
+// this set, with what units/ranges" at request time instead of either side
+// hardcoding the member list.
+type ConceptSetMember struct {
+	UUID         string   `json:"uuid"`
+	Name         string   `json:"name"`
+	Datatype     string   `json:"datatype"`
+	Units        *string  `json:"units,omitempty"`
+	LowAbsolute  *float64 `json:"low_absolute,omitempty"`
+	LowCritical  *float64 `json:"low_critical,omitempty"`
+	LowNormal    *float64 `json:"low_normal,omitempty"`
+	HiNormal     *float64 `json:"hi_normal,omitempty"`
+	HiCritical   *float64 `json:"hi_critical,omitempty"`
+	HiAbsolute   *float64 `json:"hi_absolute,omitempty"`
+	AllowDecimal bool     `json:"allow_decimal"`
+	SortWeight   int      `json:"sort_weight"`
+}
 
 type ConceptClass struct {
 	ID          int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
@@ -34,12 +96,35 @@ type ConceptClass struct {
 
 func (ConceptClass) TableName() string { return "concept_classes" }
 
+// ListConceptClassesFilters is ListConceptClasses' filter set.
+type ListConceptClassesFilters struct {
+	Query          string
+	IncludeRetired bool
+}
+
+var ListConceptClassesSortOptions = []listquery.SortOption{
+	{Field: "name", Label: "Class name"},
+}
+
+var ListConceptClassesFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: "string", Label: "Search by name or description"},
+	{Field: "include_retired", Type: "bool", Label: "Include retired classes (excluded by default)"},
+}
+
 type ConceptDatatype struct {
 	ID   int    `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
 	Name string `json:"name" gorm:"column:name"`
 }
 
 func (ConceptDatatype) TableName() string { return "concept_datatypes" }
+
+// ConceptDatatype has no voided/retired column — a small, fixed catalog
+// (Numeric, Coded, Text, ...) that's never soft-deleted, confirmed against
+// tabibu_schema.sql — so ListConceptDatatypes takes no filters, pagination/
+// sort only.
+var ListConceptDatatypesSortOptions = []listquery.SortOption{
+	{Field: "name", Label: "Datatype name"},
+}
 
 type ConceptName struct {
 	ID              int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`

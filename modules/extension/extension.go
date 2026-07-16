@@ -4,16 +4,16 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/cron"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/handlers"
-	extprivileges "github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/privileges"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
-	pkgcron "github.com/Nexus-Labs-254/Tabibu-Server/pkg/cron"
-	pkgextension "github.com/Nexus-Labs-254/Tabibu-Server/pkg/extension"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/extension/cron"
+	"github.com/tabibumrs/tabibu-server/modules/extension/handlers"
+	extprivileges "github.com/tabibumrs/tabibu-server/modules/extension/privileges"
+	"github.com/tabibumrs/tabibu-server/modules/extension/repo"
+	pkgcron "github.com/tabibumrs/tabibu-server/pkg/cron"
+	pkgextension "github.com/tabibumrs/tabibu-server/pkg/extension"
 
-	_ "github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/privileges"
+	_ "github.com/tabibumrs/tabibu-server/modules/extension/privileges"
 )
 
 // Service is the cross-module contract for extension data access.
@@ -98,7 +98,6 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Post("/:name/reload", h.ReloadExtension)
 	g.Post("/:name/update", h.UpdateExtension)
 	g.Delete("/:name", h.RemoveExtension)
-	// POST /:name/token handled in RegisterRoutes with extension-specific middleware.
 }
 
 // RegisterJobs implements module.CronModule.

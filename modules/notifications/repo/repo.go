@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/db"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/models"
+	"github.com/tabibumrs/tabibu-server/db"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/models"
 )
 
 // Repository is the single source of truth for all notification DB operations.

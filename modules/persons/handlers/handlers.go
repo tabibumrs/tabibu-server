@@ -1,15 +1,17 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/persons/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	"github.com/tabibumrs/tabibu-server/modules/persons/models"
+	"github.com/tabibumrs/tabibu-server/modules/persons/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 type Handler struct {
@@ -84,10 +86,35 @@ func (h *Handler) Get(c *pine.Ctx) error {
 }
 
 func (h *Handler) List(c *pine.Ctx) error {
-	query := c.Query("query")
-	persons, err := h.repo.ListPersons(c.Context(), query)
+	p, err := listquery.ParseParams(c, []string{"created_at"}, "created_at", listquery.OrderDesc)
+	if err != nil {
+		return err
+	}
+	filters := models.ListFilters{Query: c.Query("query")}
+	page, err := h.repo.ListPersons(c.Context(), filters, p)
 	if err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}
-	return c.JSON(persons)
+	return c.JSON(page)
+}
+
+// VoidPerson handles DELETE /persons/:id.
+func (h *Handler) VoidPerson(c *pine.Ctx) error {
+	id := c.Params("id")
+	if id == "" {
+		return h.Error(c, apierr.CodeIDRequired)
+	}
+	claims, ok := middlewares.CurrentUser(c)
+	if !ok {
+		return h.Error(c, apierr.CodeUnauthenticated)
+	}
+	reason := c.Query("reason")
+
+	if err := h.repo.VoidPerson(c.Context(), id, claims.UserID, reason); err != nil {
+		if errors.Is(err, repo.ErrPersonNotFound) {
+			return h.Error(c, apierr.CodePersonNotFound)
+		}
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+	return c.SendStatus(http.StatusNoContent)
 }

@@ -16,7 +16,7 @@ type Notification struct {
 	ImageURL           string              `json:"imageUrl,omitempty" gorm:"column:image_url"`
 	TargetResourceID   string              `json:"targetResourceId,omitempty" gorm:"column:target_resource_id"`
 	TargetResourceType string              `json:"targetResourceType,omitempty" gorm:"column:target_resource_type"`
-	Deleted            bool                `json:"deleted" gorm:"column:deleted"`
+	Voided             bool                `json:"voided" gorm:"column:voided"`
 	CreatedAt          time.Time           `json:"createdAt" gorm:"column:created_at;autoCreateTime"`
 }
 
@@ -46,7 +46,7 @@ type NotificationTarget struct {
 	IsRead         bool       `json:"isRead" gorm:"column:is_read"`
 	ReadAt         *time.Time `json:"readAt,omitempty" gorm:"column:read_at"`
 	CreatedAt      time.Time  `json:"createdAt" gorm:"column:created_at;autoCreateTime"`
-	DeletedAt      *time.Time `json:"deletedAt,omitempty" gorm:"column:deleted_at"`
+	Voided         bool       `json:"voided" gorm:"column:voided"`
 }
 
 func (NotificationTarget) TableName() string { return "notification_targets" }

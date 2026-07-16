@@ -2,23 +2,57 @@ package clinical
 
 import (
 	"github.com/BryanMwangi/pine"
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/clinical/repo"
-	_ "github.com/Nexus-Labs-254/Tabibu-Server/modules/clinical/privileges"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/clinical/handlers"
+	"github.com/tabibumrs/tabibu-server/modules/clinical/privileges"
+	"github.com/tabibumrs/tabibu-server/modules/clinical/repo"
+	"github.com/tabibumrs/tabibu-server/modules/concepts"
+	"github.com/tabibumrs/tabibu-server/modules/visits"
+
+	_ "github.com/tabibumrs/tabibu-server/modules/clinical/privileges"
 )
 
 type Service = repo.Repository
 
 type Module struct {
 	repo.Repository
+	auth module.AuthDeps
 }
 
 var _ Service = (*Module)(nil)
 
-func New(deps module.Deps) *Module {
-	return &Module{Repository: repo.New(deps.DB)}
+// Deps holds this module's own cross-module Service dependencies, following
+// design.md §4's convention — the same shape as a module's Config struct,
+// just carrying Service interfaces instead of scalar settings. Adding a new
+// dependency is one new field here, never a constructor rename.
+type Deps struct {
+	Concepts concepts.Service
+	Visits   visits.Service
+}
+
+func New(deps module.Deps, d Deps) *Module {
+	return &Module{
+		Repository: repo.New(deps.DB, d.Concepts, d.Visits),
+		auth:       deps.Auth,
+	}
 }
 
 func (m *Module) Name() string { return "clinical" }
 
-func (m *Module) RegisterRoutes(v1 *pine.Group) {}
+func (m *Module) RegisterRoutes(v1 *pine.Group) {
+	h := handlers.New(m.Repository)
+
+	write := v1.Group("/encounters", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
+	write.Post("/:id/vitals", h.RecordVitals)
+
+	read := v1.Group("/encounters", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
+	read.Get("/:id/vitals", h.GetVitals)
+}
+
+func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
+	h := handlers.New(m.Repository)
+	g := v1api.Group("/encounters")
+	g.Post("/:id/vitals", h.RecordVitals)
+	g.Get("/:id/vitals", h.GetVitals)
+}

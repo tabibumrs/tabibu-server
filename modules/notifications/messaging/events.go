@@ -1,6 +1,6 @@
 package messaging
 
-import "github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/models"
+import "github.com/tabibumrs/tabibu-server/modules/notifications/models"
 
 // Recipient identifies one person who should receive the notification.
 // Email and Phone are provided by the publishing module from its own domain data.

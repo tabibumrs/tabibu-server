@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/models"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 )
 
 // RegisterDevice registers or updates a push token for a person's device.

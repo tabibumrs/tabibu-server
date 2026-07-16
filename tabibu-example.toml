@@ -78,6 +78,13 @@ retry_interval_seconds = 60
 escalation_threshold_hours = 12
 escalation_interval_hours  = 1
 
+[concepts]
+# Concept Gateway: bundles a hospital-specific subset of OpenConceptLab (OCL)
+# concepts for import into this deployment's concept dictionary.
+base_url    = ""
+hospital_id = ""
+# CONCEPT_GATEWAY_API_KEY (or TABIBU_CONCEPTS_API_KEY) must be in an env var, never here.
+
 # ── API keys for CLI/SDK remote access ────────────────────────────────────────
 # Add keys via: tabibu api-key create --label "My key"
 # Keys are generated and printed once; this file must have mode 600.

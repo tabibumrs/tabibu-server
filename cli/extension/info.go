@@ -4,14 +4,15 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/cli"
+	"github.com/tabibumrs/tabibu-server/cli"
 	"github.com/spf13/cobra"
 )
 
 func infoCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "info <name>",
+		Use:   "info NAME",
 		Short: "Show details of an installed extension",
+		Long:  `Get full details of one installed extension by name — version, category, enabled/status, config. Use extension list to find a name.`,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)

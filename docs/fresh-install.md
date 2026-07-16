@@ -20,7 +20,7 @@ For Docker Compose deployments see [docker-install.md](docker-install.md) (to be
 ## 1 — Build the binary
 
 ```bash
-git clone https://github.com/Nexus-Labs-254/Tabibu-Server.git
+git clone https://github.com/tabibumrs/tabibu-server.git
 cd Tabibu-Server
 
 go build -o tabibu .
@@ -390,6 +390,38 @@ tabibu admin users list
 # Persons / patients (should be empty on a fresh install)
 tabibu persons list
 tabibu patients list
+```
+
+---
+
+## 13 — CLI reference docs (`man tabibu`)
+
+The CLI ships two generated references — `docs/man/*.1` (troff, for `man`) and
+`docs/cli-reference.md` (a single combined markdown doc) — both regenerated
+from the same command definitions that power `--help`, via `go generate
+./cmd/...` (see `cmd/gendocs`). Both are committed to the repo, so they're
+readable straight from a checkout with no build step.
+
+`--help` on any command already works with zero setup
+(`tabibu server start --help`) — reach for that first. For `man tabibu`
+itself to resolve (including cross-links between pages, e.g. `SEE ALSO`),
+`docs/man` needs to be on `MANPATH`:
+
+```bash
+# Quick, no install — works immediately, but SEE ALSO links to child
+# pages won't resolve since man can't find them via a bare name:
+man ./docs/man/tabibu.1
+
+# Session-scoped — proper `man tabibu`, cross-links work, until the shell exits:
+export MANPATH="$(pwd)/docs/man:$MANPATH"
+man tabibu
+
+# Persistent (Linux, needs a manual `man-db` rescan or a fresh shell):
+sudo cp docs/man/*.1 /usr/local/share/man/man1/
+sudo mandb
+
+# Persistent (macOS):
+sudo cp docs/man/*.1 /usr/local/share/man/man1/
 ```
 
 ---

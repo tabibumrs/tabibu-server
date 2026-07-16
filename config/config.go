@@ -28,7 +28,14 @@ type Config struct {
 	Auth          AuthConfig
 	APIKeys       []APIKeyEntry   `mapstructure:"api_keys"`
 	Extension     ExtensionConfig `mapstructure:"extensions"`
+	Concepts      ConceptsConfig  `mapstructure:"concepts"`
 	Version       string          `mapstructure:"version"`
+	// ConfigFilePath is the toml file Load() actually read (or would have
+	// read, if the auto-discovery path found one), not read from the file
+	// itself — captured post-unmarshal so callers that need to rewrite the
+	// running server's own config (e.g. modules/concepts's gateway-config
+	// API route) know which file to edit.
+	ConfigFilePath string `mapstructure:"-"`
 }
 
 type APIKeyEntry struct {
@@ -118,6 +125,19 @@ type ExtensionConfig struct {
 	DevPaths          []string `mapstructure:"dev_paths"`
 }
 
+// ConceptsConfig holds connection settings for the external Concept Gateway
+// integration (fetch/seed logic is out of scope here — this struct only
+// carries how to reach it). BaseURL and HospitalID are non-secret and live
+// in tabibu.toml. APIKey is a bearer credential and, per this file's header
+// convention, is populated only from TABIBU_CONCEPTS_API_KEY (or the
+// CONCEPT_GATEWAY_API_KEY legacy alias) — it must never be written to
+// tabibu.toml.
+type ConceptsConfig struct {
+	BaseURL    string `mapstructure:"base_url"`
+	HospitalID string `mapstructure:"hospital_id"`
+	APIKey     string `mapstructure:"api_key"`
+}
+
 // Load reads configuration from the TOML config file (cfgFile, or auto-
 // discovered at ./tabibu.toml / /etc/tabibu/tabibu.toml) and from env vars
 // (which always override the file). Old env var names (PORT, DB_URL, …) are
@@ -196,6 +216,7 @@ func Load(cfgFile string, dev bool) *Config {
 		"notifications.escalation_interval_hours":  "NOTIFICATIONS_ESCALATION_INTERVAL_HOURS",
 		"extensions.registry_url":                  "REGISTRY_URL",
 		"extensions.registry_public_key":           "REGISTRY_PUBLIC_KEY",
+		"concepts.api_key":                         "CONCEPT_GATEWAY_API_KEY",
 	})
 
 	// ── Defaults ─────────────────────────────────────────────────────────────
@@ -227,6 +248,8 @@ func Load(cfgFile string, dev bool) *Config {
 	v.SetDefault("extensions.data_dir", "./data/extensions")
 	v.SetDefault("extensions.registry_url", "")
 	v.SetDefault("extensions.auto_update", false)
+	v.SetDefault("concepts.base_url", "")
+	v.SetDefault("concepts.hospital_id", "")
 
 	// ── Unmarshal ─────────────────────────────────────────────────────────────
 	var cfg Config
@@ -241,6 +264,14 @@ func Load(cfgFile string, dev bool) *Config {
 	cfg.Notifications.EscalationThreshold = time.Duration(cfg.Notifications.ThresholdHours) * time.Hour
 	cfg.Notifications.EscalationInterval = time.Duration(cfg.Notifications.IntervalHours) * time.Hour
 	cfg.Version = CurrentVersion
+	cfg.ConfigFilePath = v.ConfigFileUsed()
+	if cfg.ConfigFilePath == "" {
+		// No file was found by auto-discovery (missing tabibu.toml is not an
+		// error — see ReadInConfig above). Fall back to the path auto-
+		// discovery would have used, so a config-writing caller has
+		// somewhere sensible to create the file.
+		cfg.ConfigFilePath = "./tabibu.toml"
+	}
 
 	return &cfg
 }

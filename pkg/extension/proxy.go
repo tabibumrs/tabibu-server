@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/extension/services"
+	"github.com/tabibumrs/tabibu-server/modules/patients"
+	"github.com/tabibumrs/tabibu-server/pkg/extension/services"
 )
 
 // ServiceProxy dispatches service_req messages from extensions to the

@@ -5,11 +5,11 @@ import (
 
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/limiter"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/handlers"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/privileges"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/repo"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/admin/handlers"
+	"github.com/tabibumrs/tabibu-server/modules/admin/privileges"
+	"github.com/tabibumrs/tabibu-server/modules/admin/repo"
 )
 
 // loginRateLimitMax/Window are hardcoded Tabibu security policy, not
@@ -68,7 +68,13 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	v1.Post("/account/logout", h.Logout)
 
 	account := v1.Group("/account", m.auth.Middleware)
+	account.Get("/:id", h.Account)
 	account.Post("/:id/reset-password", h.ResetPassword)
+
+	// Enum catalog is auth-gated only, no privilege check — it's static
+	// reference data for rendering <select> options, not a protected resource.
+	enumsGroup := v1.Group("/enums", m.auth.Middleware)
+	enumsGroup.Get("/", h.ListEnums)
 
 	viewUsers := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ViewUsers))
 	viewUsers.Get("/users", h.ListUsers)
@@ -134,4 +140,6 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Delete("/resources/:table/:id/restrict", h.UnrestrictResource)
 	g.Post("/resources/:table/:id/access-grants", h.GrantResourceAccess)
 	g.Delete("/resources/:table/:id/access-grants/:userId", h.RevokeResourceAccess)
+
+	v1api.Get("/enums", h.ListEnums)
 }

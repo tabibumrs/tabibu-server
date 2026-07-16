@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-	"github.com/Nexus-Labs-254/Tabibu-Server/config"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
+	"github.com/tabibumrs/tabibu-server/config"
+	"github.com/tabibumrs/tabibu-server/modules/extension/models"
+	"github.com/tabibumrs/tabibu-server/modules/extension/repo"
 )
 
 // maxExtractedFileBytes is the per-file decompressed size limit during extraction.

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/cli"
+	"github.com/tabibumrs/tabibu-server/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -12,6 +12,14 @@ func resourceCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "resource",
 		Short: "Manage record-level access control on any table",
+		Long: `Generic, per-row access control on top of privileges — for the rare case
+where a role-level privilege (patients:read) is too coarse, e.g. a VIP
+patient record only a named set of users should be able to see regardless
+of who else holds patients:read.
+
+restrict marks one row invisible to everyone except super_admin and
+explicit grants; grant-access/revoke-access manage that explicit list.
+--table is the underlying table name (e.g. patients), --id its primary key.`,
 	}
 	cmd.AddCommand(
 		resourceRestrictCmd(),
@@ -27,6 +35,7 @@ func resourceRestrictCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "restrict",
 		Short: "Mark a row restricted (only explicit grants or super_admin can see it)",
+		Example: `  tabibu admin resource restrict --table patients --id 3f9a1c2e-...`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -38,7 +47,7 @@ func resourceRestrictCmd() *cobra.Command {
 				return fmt.Errorf("resource restrict: %w", err)
 			}
 			defer resp.Body.Close()
-			return cli.CheckResponse(resp, "restricted resource")
+			return cli.CheckResponse(cmd, resp, "restricted resource")
 		},
 	}
 	c.Flags().StringVar(&table, "table", "", "table name (e.g. patients)")
@@ -53,6 +62,7 @@ func resourceUnrestrictCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "unrestrict",
 		Short: "Remove a row restriction",
+		Long:  `Undo restrict — the row goes back to being visible to anyone whose role privileges cover it, same as any other row. Any access grants made while it was restricted are left in place but become irrelevant.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -64,7 +74,7 @@ func resourceUnrestrictCmd() *cobra.Command {
 				return fmt.Errorf("resource unrestrict: %w", err)
 			}
 			defer resp.Body.Close()
-			return cli.CheckResponse(resp, "unrestricted resource")
+			return cli.CheckResponse(cmd, resp, "unrestricted resource")
 		},
 	}
 	c.Flags().StringVar(&table, "table", "", "table name")
@@ -79,6 +89,8 @@ func resourceGrantAccessCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "grant-access",
 		Short: "Grant a specific user access to a restricted row",
+		Long:  `Add one user to a restricted row's explicit access list. Has no effect on a row that isn't currently restricted.`,
+		Example: `  tabibu admin resource grant-access --table patients --id 3f9a1c2e-... --user 9b7e4a10-...`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -91,7 +103,7 @@ func resourceGrantAccessCmd() *cobra.Command {
 				return fmt.Errorf("resource grant-access: %w", err)
 			}
 			defer resp.Body.Close()
-			return cli.CheckResponse(resp, "granted resource access")
+			return cli.CheckResponse(cmd, resp, "granted resource access")
 		},
 	}
 	c.Flags().StringVar(&table, "table", "", "table name")
@@ -108,6 +120,7 @@ func resourceRevokeAccessCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "revoke-access",
 		Short: "Revoke a specific user's access to a restricted row",
+		Long:  `Remove one user from a restricted row's explicit access list. super_admin can still see the row regardless.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -119,7 +132,7 @@ func resourceRevokeAccessCmd() *cobra.Command {
 				return fmt.Errorf("resource revoke-access: %w", err)
 			}
 			defer resp.Body.Close()
-			return cli.CheckResponse(resp, "revoked resource access")
+			return cli.CheckResponse(cmd, resp, "revoked resource access")
 		},
 	}
 	c.Flags().StringVar(&table, "table", "", "table name")

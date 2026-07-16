@@ -4,13 +4,13 @@ import (
 	"context"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	module "github.com/Nexus-Labs-254/Tabibu-Server/modules"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/handlers"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/messaging"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/privileges"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/patients/handlers"
+	"github.com/tabibumrs/tabibu-server/modules/patients/messaging"
+	"github.com/tabibumrs/tabibu-server/modules/patients/privileges"
+	"github.com/tabibumrs/tabibu-server/modules/patients/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
 )
 
 // Service is the cross-module contract for patient data access.
@@ -41,10 +41,16 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	writeGroup := v1.Group("/patients", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
 	writeGroup.Post("/", h.Register)
+	writeGroup.Post("/:id/identifiers", h.CreateIdentifier)
+	writeGroup.Post("/:id/queue", h.CreateQueueEntry)
+	writeGroup.Delete("/:id", h.VoidPatient)
+	writeGroup.Delete("/:id/identifiers/:identifierId", h.VoidIdentifier)
 
 	readGroup := v1.Group("/patients", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
 	readGroup.Get("/", h.List)
 	readGroup.Get("/:id", h.Get)
+	readGroup.Get("/:id/identifiers", h.ListIdentifiers)
+	readGroup.Get("/:id/queue", h.ListQueueEntries)
 }
 
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
@@ -52,7 +58,13 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g := v1api.Group("/patients")
 	g.Get("/", h.List)
 	g.Get("/:id", h.Get)
+	g.Get("/:id/identifiers", h.ListIdentifiers)
+	g.Get("/:id/queue", h.ListQueueEntries)
 	g.Post("/", h.Register)
+	g.Post("/:id/identifiers", h.CreateIdentifier)
+	g.Post("/:id/queue", h.CreateQueueEntry)
+	g.Delete("/:id", h.VoidPatient)
+	g.Delete("/:id/identifiers/:identifierId", h.VoidIdentifier)
 }
 
 // RegisterSubscriptions implements module.SubscribingModule.

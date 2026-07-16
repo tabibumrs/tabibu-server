@@ -349,10 +349,14 @@ CREATE INDEX "patient_queues_ix_queue_active" ON "public"."patient_queues" ("dep
 -- diagnoses, document types, coded answers, numeric ranges, and external maps.
 -- Each concept carries a stable uuid for OCL/CIEL import and FHIR CodeSystem
 -- identity; descriptions and reference maps support display and exchange.
+-- uuid is text, not the native uuid type: OCL/CIEL sources mix genuine RFC
+-- 4122 UUIDs with legacy mnemonic-style tokens (e.g. "887AAA...AAA") that a
+-- validated uuid column would reject on import — OpenMRS itself stores this
+-- as an opaque CHAR(38) for the same reason.
 -- =============================================================================
 CREATE TABLE "public"."concepts" (
     "id" serial NOT NULL,
-    "uuid" uuid NOT NULL DEFAULT gen_random_uuid(),
+    "uuid" text NOT NULL DEFAULT gen_random_uuid()::text,
     "concept_class_id" int NOT NULL,
     "datatype_id" int NOT NULL,
     "is_set" boolean NOT NULL DEFAULT false,

@@ -5,9 +5,9 @@ import (
 
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/logger"
-	"github.com/Nexus-Labs-254/Tabibu-Server/config"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/config"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/pkg/auth"
 )
 
 // AuthenticateAPIKey validates the Authorization: Bearer <key> header against

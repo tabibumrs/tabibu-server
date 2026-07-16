@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/patients"
-	patientsmodels "github.com/Nexus-Labs-254/Tabibu-Server/modules/patients/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/modules/patients"
+	patientsmodels "github.com/tabibumrs/tabibu-server/modules/patients/models"
+	"github.com/tabibumrs/tabibu-server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 // PatientsDispatcher handles extension service_req messages for the patients domain.
@@ -16,7 +17,38 @@ type PatientsDispatcher struct {
 }
 
 type listPatientsPayload struct {
-	Query string `json:"query"`
+	Query      string `json:"query"`
+	Identifier string `json:"identifier"`
+	Page       int    `json:"page"`
+	PerPage    int    `json:"per_page"`
+	Sort       string `json:"sort"`
+	Order      string `json:"order"`
+}
+
+// listParams applies the same defaults ParseParams would (extensions talk
+// JSON-RPC over stdio, not HTTP, so there's no *pine.Ctx to parse a query
+// string from) — no HTTP-shaped validation errors here, an out-of-range
+// value is just clamped/defaulted rather than rejected.
+func (p listPatientsPayload) listParams() listquery.Params {
+	page, perPage := p.Page, p.PerPage
+	if page < 1 {
+		page = listquery.DefaultPage
+	}
+	if perPage < 1 {
+		perPage = listquery.DefaultPerPage
+	}
+	if perPage > listquery.MaxPerPage {
+		perPage = listquery.MaxPerPage
+	}
+	sort := p.Sort
+	if sort == "" {
+		sort = "created_at"
+	}
+	order := listquery.SortOrder(p.Order)
+	if order != listquery.OrderAsc && order != listquery.OrderDesc {
+		order = listquery.OrderDesc
+	}
+	return listquery.Params{Page: page, PerPage: perPage, Sort: sort, Order: order}
 }
 
 type getPatientPayload struct {
@@ -35,7 +67,8 @@ func (d *PatientsDispatcher) Dispatch(ctx context.Context, method string, payloa
 				return nil, fmt.Errorf("patients.list: bad payload: %w", err)
 			}
 		}
-		result, err := d.Service.ListPatients(ctx, p.Query)
+		filters := patientsmodels.ListFilters{Query: p.Query, Identifier: p.Identifier}
+		result, err := d.Service.ListPatients(ctx, filters, p.listParams())
 		if err != nil {
 			return nil, err
 		}

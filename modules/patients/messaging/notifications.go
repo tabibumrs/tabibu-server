@@ -1,8 +1,8 @@
 package messaging
 
 import (
-	notifmodels "github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/models"
-	notifutils "github.com/Nexus-Labs-254/Tabibu-Server/modules/notifications/utils"
+	notifmodels "github.com/tabibumrs/tabibu-server/modules/notifications/models"
+	notifutils "github.com/tabibumrs/tabibu-server/modules/notifications/utils"
 )
 
 func EncounterAction(patientID, encounterID string) *notifmodels.NotificationAction {

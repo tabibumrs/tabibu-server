@@ -9,16 +9,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	cliadmin "github.com/Nexus-Labs-254/Tabibu-Server/cli/admin"
-	cliapikey "github.com/Nexus-Labs-254/Tabibu-Server/cli/apikey"
-	cliconfig "github.com/Nexus-Labs-254/Tabibu-Server/cli/config"
-	clidb "github.com/Nexus-Labs-254/Tabibu-Server/cli/db"
-	cliextension "github.com/Nexus-Labs-254/Tabibu-Server/cli/extension"
-	climodules "github.com/Nexus-Labs-254/Tabibu-Server/cli/modules"
-	clipatients "github.com/Nexus-Labs-254/Tabibu-Server/cli/patients"
-	clipersons "github.com/Nexus-Labs-254/Tabibu-Server/cli/persons"
-	cliserver "github.com/Nexus-Labs-254/Tabibu-Server/cli/server"
-	"github.com/Nexus-Labs-254/Tabibu-Server/config"
+	cliadmin "github.com/tabibumrs/tabibu-server/cli/admin"
+	cliapikey "github.com/tabibumrs/tabibu-server/cli/apikey"
+	cliconcepts "github.com/tabibumrs/tabibu-server/cli/concepts"
+	cliconfig "github.com/tabibumrs/tabibu-server/cli/config"
+	clidb "github.com/tabibumrs/tabibu-server/cli/db"
+	cliextension "github.com/tabibumrs/tabibu-server/cli/extension"
+	clipatients "github.com/tabibumrs/tabibu-server/cli/patients"
+	clipersons "github.com/tabibumrs/tabibu-server/cli/persons"
+	cliserver "github.com/tabibumrs/tabibu-server/cli/server"
+	"github.com/tabibumrs/tabibu-server/config"
 )
 
 var (
@@ -27,15 +27,26 @@ var (
 	cfg     *config.Config
 )
 
-// Execute is the entry point called by main.go.
-func Execute(ctx context.Context) error {
+//go:generate go run ./gendocs
+
+// NewRootCommand builds the full tabibu command tree without running it —
+// used by Execute below and by cmd/gendocs (which walks the tree to
+// generate docs/man/*.1 and docs/cli-reference.md, never invoking RunE/
+// PersistentPreRunE, so calling this standalone has no side effects: no
+// config file is loaded, no server starts).
+func NewRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "tabibu",
 		Short: "Tabibu HIS — server and management CLI",
 		Long: `Tabibu is a hospital information system backend.
 
 Run 'tabibu server start' to start the HTTP server.
-Run 'tabibu help' to see all available management commands.`,
+Run 'tabibu help' to see all available management commands.
+Add --extract KEY to any command to print just one part of its JSON
+response instead of the full body (e.g. --extract data, repeatable or
+comma-separated for more than one key).
+Add --output FILE.json to write the response to a file instead of
+printing it (falls back to stdout if the extension isn't .json).`,
 		SilenceUsage: true,
 	}
 
@@ -43,6 +54,13 @@ Run 'tabibu help' to see all available management commands.`,
 	root.PersistentFlags().String("server", "", "named remote server or URL (see ~/.tabibu-cli.toml)")
 	root.PersistentFlags().String("api-key", "", "API key for remote management operations")
 	root.PersistentFlags().BoolVar(&devMode, "dev", false, "load .env from the current directory (dev mode)")
+	root.PersistentFlags().StringSlice("extract", nil,
+		"print only these dot-path key(s) from the JSON response instead of the full body "+
+			"(repeatable, or comma-separated: --extract data,options.meta)")
+	root.PersistentFlags().String("output", "",
+		"write the JSON response to this file instead of stdout — must end in "+
+			".json (relative paths resolve against the current directory); "+
+			"any other extension falls back to stdout with a warning")
 
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		cfg = config.Load(cfgFile, devMode)
@@ -53,15 +71,20 @@ Run 'tabibu help' to see all available management commands.`,
 
 	root.AddCommand(
 		cliserver.Cmd(Run, cfgPtr),
-		cliconfig.Cmd(&cfgFile),
-		cliapikey.Cmd(&cfgFile, cfgPtr),
+		cliconfig.Cmd(cfgPtr),
+		cliapikey.Cmd(cfgPtr),
 		cliadmin.Cmd(),
 		clidb.Cmd(cfgPtr),
-		climodules.Cmd(),
 		clipersons.Cmd(),
 		clipatients.Cmd(),
 		cliextension.Cmd(cfgPtr),
+		cliconcepts.Cmd(cfgPtr),
 	)
 
-	return root.ExecuteContext(ctx)
+	return root
+}
+
+// Execute is the entry point called by main.go.
+func Execute(ctx context.Context) error {
+	return NewRootCommand().ExecuteContext(ctx)
 }

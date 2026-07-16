@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/privileges"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/admin/repo"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	"github.com/tabibumrs/tabibu-server/modules/admin/privileges"
+	"github.com/tabibumrs/tabibu-server/modules/admin/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/pkg/auth"
 )
 
 type loginRequest struct {
@@ -76,6 +76,49 @@ func (h *Handler) Login(c *pine.Ctx) error {
 		"person":         person,
 		"is_super_admin": isSuperAdmin,
 		"privileges":     privileges,
+	})
+}
+
+// Account returns fresh user + person + privileges for the given :id.
+// Self-fetch is always allowed; fetching another user's account requires ViewUsers.
+func (h *Handler) Account(c *pine.Ctx) error {
+	id := c.Params("id")
+	if id == "" {
+		return h.Error(c, apierr.CodeIDRequired)
+	}
+	claims, _ := middlewares.CurrentUser(c)
+
+	if claims.UserID != id {
+		hasPrivilege, err := h.rbac.HasPrivilege(c.Context(), claims.RoleID, privileges.ViewUsers)
+		if err != nil {
+			return h.Error(c, apierr.CodeInternal, err)
+		}
+		if !claims.IsSuperAdmin && !hasPrivilege {
+			return h.Error(c, apierr.CodeForbidden)
+		}
+	}
+
+	user, person, err := h.repo.GetAccount(c.Context(), id)
+	if err != nil {
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+	isSuperAdmin := h.superAdminEmail != "" && strings.EqualFold(*person.Email, h.superAdminEmail)
+	rolePrivileges := []string{}
+	if !isSuperAdmin {
+		fetched, err := h.repo.GetRolePrivileges(c.Context(), user.RoleID)
+		if err != nil {
+			return h.Error(c, apierr.CodeInternal, err)
+		}
+		if fetched != nil {
+			rolePrivileges = fetched
+		}
+	}
+	user.PasswordHash = ""
+	return c.JSON(map[string]any{
+		"user":           user,
+		"person":         person,
+		"is_super_admin": isSuperAdmin,
+		"privileges":     rolePrivileges,
 	})
 }
 

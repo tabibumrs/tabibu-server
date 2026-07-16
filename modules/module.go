@@ -5,13 +5,13 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/config"
-	"github.com/Nexus-Labs-254/Tabibu-Server/db"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
-	pkgcron "github.com/Nexus-Labs-254/Tabibu-Server/pkg/cron"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage"
+	"github.com/tabibumrs/tabibu-server/config"
+	"github.com/tabibumrs/tabibu-server/db"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
+	pkgcron "github.com/tabibumrs/tabibu-server/pkg/cron"
+	"github.com/tabibumrs/tabibu-server/pkg/netstatus"
+	"github.com/tabibumrs/tabibu-server/pkg/notify"
+	"github.com/tabibumrs/tabibu-server/pkg/storage"
 )
 
 // Deps holds every shared resource available to all modules.

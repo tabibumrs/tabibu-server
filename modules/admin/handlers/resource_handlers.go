@@ -4,8 +4,8 @@ import (
 	"net/http"
 
 	"github.com/BryanMwangi/pine"
-	"github.com/Nexus-Labs-254/Tabibu-Server/middlewares"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/middlewares"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 )
 
 // These four handlers are generic — :table and :id work for patients or any

@@ -32,9 +32,20 @@ func initCmd() *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "init <name>",
+		Use:   "init [name]",
 		Short: "Scaffold a new Tabibu extension",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Scaffold a new extension directory: manifest.toml, a Go main package
+implementing the SDK's Extension interface, and (with --ui) a UI
+skeleton. Purely local — no server call.
+
+Interactive by default: if name is omitted, or none of --category/--ui/
+--framework were explicitly set, prompts for the missing pieces instead
+of guessing. Pass name and flags together to skip the prompts entirely
+(e.g. for scripting).`,
+		Example: `  tabibu extension init                       # interactive prompts
+  tabibu extension init billing-adapter --category billing
+  tabibu extension init patient-portal --ui --framework react`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := ""
 			if len(args) > 0 {
@@ -68,7 +79,7 @@ func initCmd() *cobra.Command {
 			}
 
 			outDir := filepath.Join(dir, name)
-			return scaffold(data, outDir)
+			return scaffold(cmd, data, outDir)
 		},
 	}
 
@@ -139,7 +150,7 @@ func runPrompts(cmd *cobra.Command, name, category *string, hasUI *bool, framewo
 	return nil
 }
 
-func scaffold(data tmplData, outDir string) error {
+func scaffold(cmd *cobra.Command, data tmplData, outDir string) error {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return fmt.Errorf("create directory %s: %w", outDir, err)
 	}
@@ -198,15 +209,15 @@ func scaffold(data tmplData, outDir string) error {
 			return fmt.Errorf("render %s: %w", path, err)
 		}
 
-		fmt.Printf("  created %s\n", strings.TrimPrefix(outPath, outDir+"/"))
+		fmt.Fprintf(cmd.OutOrStdout(), "  created %s\n", strings.TrimPrefix(outPath, outDir+"/"))
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 
-	fmt.Printf("\nDone! New extension created in %s\n", outDir)
-	fmt.Printf("Next: cd %s && go mod tidy\n", outDir)
+	fmt.Fprintf(cmd.OutOrStdout(), "\nDone! New extension created in %s\n", outDir)
+	fmt.Fprintf(cmd.OutOrStdout(), "Next: cd %s && go mod tidy\n", outDir)
 	return nil
 }
 

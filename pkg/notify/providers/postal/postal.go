@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/netstatus"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/notify"
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/offline"
+	"github.com/tabibumrs/tabibu-server/pkg/netstatus"
+	"github.com/tabibumrs/tabibu-server/pkg/notify"
+	"github.com/tabibumrs/tabibu-server/pkg/offline"
 )
 
 type sender struct {

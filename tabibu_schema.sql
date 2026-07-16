@@ -1,9 +1,11 @@
 -- =============================================================================
--- Tabibu MRS — schema v6.2 (PostgreSQL)
+-- Tabibu MRS — schema v6.3 (PostgreSQL)
 -- Concept- and department-driven generic design
 -- v6.1: concept UUID/descriptions/map_type validation; FHIR/HIE tables
 -- v6.2: vitals → obs (concept-driven); drop organizations, consents,
 --       provenance_records, vital_sign_definitions; remove SAME-AS-SELF
+-- v6.3: notifications.deleted/notification_targets.deleted_at -> voided,
+--       matching the voided-bool soft-delete convention everywhere else
 -- =============================================================================
 -- Design thesis
 --   Everything orderable, every result, and every report is generic and driven
@@ -160,7 +162,8 @@ CREATE TABLE "public"."relationship_types" (
     "b_is_to_a" text NOT NULL,
     "description" text,
     "retired" boolean NOT NULL DEFAULT false,
-    PRIMARY KEY ("id")
+    PRIMARY KEY ("id"),
+    UNIQUE ("a_is_to_b")
 );
 
 CREATE TABLE "public"."patients" (
@@ -349,10 +352,14 @@ CREATE INDEX "patient_queues_ix_queue_active" ON "public"."patient_queues" ("dep
 -- diagnoses, document types, coded answers, numeric ranges, and external maps.
 -- Each concept carries a stable uuid for OCL/CIEL import and FHIR CodeSystem
 -- identity; descriptions and reference maps support display and exchange.
+-- uuid is text, not the native uuid type: OCL/CIEL sources mix genuine RFC
+-- 4122 UUIDs with legacy mnemonic-style tokens (e.g. "887AAA...AAA") that a
+-- validated uuid column would reject on import — OpenMRS itself stores this
+-- as an opaque CHAR(38) for the same reason.
 -- =============================================================================
 CREATE TABLE "public"."concepts" (
     "id" serial NOT NULL,
-    "uuid" uuid NOT NULL DEFAULT gen_random_uuid(),
+    "uuid" text NOT NULL DEFAULT gen_random_uuid()::text,
     "concept_class_id" int NOT NULL,
     "datatype_id" int NOT NULL,
     "is_set" boolean NOT NULL DEFAULT false,
@@ -392,7 +399,8 @@ CREATE TABLE "public"."concept_names" (
     "locale_preferred" boolean NOT NULL DEFAULT false,
     "name_type" text,
     "voided" boolean NOT NULL DEFAULT false,
-    PRIMARY KEY ("id")
+    PRIMARY KEY ("id"),
+    UNIQUE ("concept_id", "name", "locale")
 );
 
 CREATE TABLE "public"."concept_descriptions" (
@@ -401,7 +409,8 @@ CREATE TABLE "public"."concept_descriptions" (
     "description" text NOT NULL,
     "locale" text NOT NULL DEFAULT 'en',
     "voided" boolean NOT NULL DEFAULT false,
-    PRIMARY KEY ("id")
+    PRIMARY KEY ("id"),
+    UNIQUE ("concept_id", "locale")
 );
 
 CREATE TABLE "public"."concept_answers" (
@@ -409,7 +418,8 @@ CREATE TABLE "public"."concept_answers" (
     "concept_id" int NOT NULL,
     "answer_concept" int NOT NULL,
     "sort_weight" int NOT NULL DEFAULT 0,
-    PRIMARY KEY ("id")
+    PRIMARY KEY ("id"),
+    UNIQUE ("concept_id", "answer_concept")
 );
 
 CREATE TABLE "public"."concept_sets" (
@@ -417,7 +427,8 @@ CREATE TABLE "public"."concept_sets" (
     "set_concept" int NOT NULL,
     "member_concept" int NOT NULL,
     "sort_weight" int NOT NULL DEFAULT 0,
-    PRIMARY KEY ("id")
+    PRIMARY KEY ("id"),
+    UNIQUE ("set_concept", "member_concept")
 );
 
 CREATE TABLE "public"."concept_numerics" (
@@ -461,7 +472,8 @@ CREATE TABLE "public"."concept_reference_maps" (
     -- NARROWER-THAN / BROADER-THAN: reporting roll-ups at query time.
     "map_type" concept_map_type_enum NOT NULL DEFAULT 'SAME-AS',
     PRIMARY KEY ("id"),
-    UNIQUE ("concept_id", "concept_reference_term_id", "map_type")
+    UNIQUE ("concept_id", "concept_reference_term_id", "map_type"),
+    UNIQUE ("concept_id", "concept_reference_term_id")
 );
 
 -- =============================================================================
@@ -1350,7 +1362,9 @@ CREATE INDEX "payments_ix_provider"        ON "public"."payments" ("provider");
 -- supporting multi-device login. Channel, provider, and status are
 -- application-defined text — vocabulary extends without DB migration.
 -- payload carries routing intent under payload.action for UI navigation.
--- deleted boolean enables background cleanup of records older than 6 months.
+-- voided boolean enables background cleanup of records older than 6 months
+-- (renamed from "deleted"/"deleted_at" by migration 000011 to match the
+-- voided-bool soft-delete convention used everywhere else — design.md §7).
 -- =============================================================================
 CREATE TABLE "public"."notifications" (
     "id"                   uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -1361,7 +1375,7 @@ CREATE TABLE "public"."notifications" (
     "image_url"            text,
     "target_resource_id"   varchar(255),
     "target_resource_type" text,
-    "deleted"              boolean NOT NULL DEFAULT false,
+    "voided"               boolean NOT NULL DEFAULT false,
     "created_at"           timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY ("id"),
     CHECK (jsonb_typeof(payload) = 'object')
@@ -1369,7 +1383,7 @@ CREATE TABLE "public"."notifications" (
 -- Indexes
 CREATE INDEX "notifications_ix_type"            ON "public"."notifications" ("notification_type");
 CREATE INDEX "notifications_ix_target_resource" ON "public"."notifications" ("target_resource_id", "target_resource_type");
-CREATE INDEX "notifications_ix_deleted"         ON "public"."notifications" ("deleted");
+CREATE INDEX "notifications_ix_voided"          ON "public"."notifications" ("voided");
 
 CREATE TABLE "public"."notification_targets" (
     "id"              uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -1378,7 +1392,7 @@ CREATE TABLE "public"."notification_targets" (
     "is_read"         boolean NOT NULL DEFAULT false,
     "read_at"         timestamptz,
     "created_at"      timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "deleted_at"      timestamptz,
+    "voided"          boolean NOT NULL DEFAULT false,
     PRIMARY KEY ("id")
 );
 -- Indexes

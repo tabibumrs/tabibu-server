@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/storage"
+	"github.com/tabibumrs/tabibu-server/pkg/storage"
 )
 
 type store struct {

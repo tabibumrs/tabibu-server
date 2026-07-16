@@ -3,7 +3,7 @@ package messaging
 import (
 	"context"
 
-	"github.com/Nexus-Labs-254/Tabibu-Server/pkg/broker"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
 )
 
 type Manager struct{}

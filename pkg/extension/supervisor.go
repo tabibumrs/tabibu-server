@@ -13,11 +13,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"github.com/BryanMwangi/pine/logger"
-	"github.com/Nexus-Labs-254/Tabibu-Server/config"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/models"
-	"github.com/Nexus-Labs-254/Tabibu-Server/modules/extension/repo"
+	"github.com/BurntSushi/toml"
+	"github.com/tabibumrs/tabibu-server/config"
+	"github.com/tabibumrs/tabibu-server/modules/extension/models"
+	"github.com/tabibumrs/tabibu-server/modules/extension/repo"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 const (
@@ -87,12 +88,17 @@ func newSupervisor(cfg config.ExtensionConfig, r repo.Repository, m *Manager, h 
 
 // startAll starts all enabled extensions found in the DB.
 func (s *supervisor) startAll(ctx context.Context) {
-	exts, err := s.repo.ListExtensions(ctx, "", true)
+	// Internal startup sweep, not a client-facing page — pull the whole set
+	// (capped at MaxPerPage) rather than the default page size, or an
+	// installation with more than one default page of extensions would
+	// silently skip starting the later ones.
+	page, err := s.repo.ListExtensions(ctx, models.ListFilters{EnabledOnly: true},
+		listquery.Params{Page: listquery.DefaultPage, PerPage: listquery.MaxPerPage, Sort: "name", Order: listquery.OrderAsc})
 	if err != nil {
 		logger.Error("extension supervisor: list extensions: " + err.Error())
 		return
 	}
-	for _, ext := range exts {
+	for _, ext := range page.Data {
 		go func(e models.Extension) {
 			if err := s.start(ctx, e); err != nil {
 				logger.Error(fmt.Sprintf("extension supervisor: %s: start: %v", e.Name, err))
