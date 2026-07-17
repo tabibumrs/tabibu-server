@@ -21,23 +21,33 @@ const (
 
 type Service = repo.Repository
 
+// Config holds admin-specific settings threaded from the top-level config.
+type Config struct {
+	// LogLocation is the directory containing tabibu-server.log and
+	// tabibu-access.log — the same value cmd/server.go passes to
+	// logger.Init/logging.New. Backs LogsWS (design.md §15 item 3).
+	LogLocation string
+}
+
 type Module struct {
 	repo.Repository
-	auth      module.AuthDeps
-	jwtSecret string
-	tokenTTL  time.Duration
-	devMode   bool
+	auth        module.AuthDeps
+	jwtSecret   string
+	tokenTTL    time.Duration
+	devMode     bool
+	logLocation string
 }
 
 var _ Service = (*Module)(nil)
 
-func New(deps module.Deps) *Module {
+func New(deps module.Deps, cfg Config) *Module {
 	return &Module{
-		Repository: repo.New(deps.DB),
-		auth:       deps.Auth,
-		jwtSecret:  deps.Auth.JWTSecret,
-		tokenTTL:   deps.Auth.TokenTTL,
-		devMode:    !deps.Dev,
+		Repository:  repo.New(deps.DB),
+		auth:        deps.Auth,
+		jwtSecret:   deps.Auth.JWTSecret,
+		tokenTTL:    deps.Auth.TokenTTL,
+		devMode:     !deps.Dev,
+		logLocation: cfg.LogLocation,
 	}
 }
 
@@ -53,7 +63,7 @@ func (m *Module) SetRBAC(rbac module.RBACChecker) { m.auth.RBAC = rbac }
 func (m *Module) Name() string { return "admin" }
 
 func (m *Module) RegisterRoutes(v1 *pine.Group) {
-	h := handlers.New(m.Repository, m.auth.RBAC, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.devMode)
+	h := handlers.New(m.Repository, m.auth.RBAC, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.devMode, m.logLocation)
 
 	// Login gets its own Group() call since it needs a different middleware
 	// requirement (rate limiter, no auth) than the sibling /account group
@@ -105,6 +115,12 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	resources.Delete("/resources/:table/:id/restrict", h.UnrestrictResource)
 	resources.Post("/resources/:table/:id/access-grants", h.GrantResourceAccess)
 	resources.Delete("/resources/:table/:id/access-grants/:userId", h.RevokeResourceAccess)
+
+	// Does not chain m.auth.Middleware — that middleware only reads the
+	// Authorization header/cookie, but a browser cannot set headers on a
+	// WebSocket handshake. LogsWS does its own manual ?token= auth and
+	// admin:logs:view privilege check instead (design.md §15 item 3).
+	v1.Get("/admin/logs/ws", h.LogsWS)
 }
 
 // RegisterAPIRoutes exposes management operations on /v1/api/admin/... for
@@ -114,7 +130,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 // The same handler functions serve both this and the JWT-gated /v1/admin/...
 // routes with zero code duplication.
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
-	h := handlers.New(m.Repository, m.auth.RBAC, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.devMode)
+	h := handlers.New(m.Repository, m.auth.RBAC, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.devMode, m.logLocation)
 	g := v1api.Group("/admin")
 
 	g.Get("/users", h.ListUsers)

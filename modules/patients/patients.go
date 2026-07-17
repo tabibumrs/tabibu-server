@@ -1,8 +1,6 @@
 package patients
 
 import (
-	"context"
-
 	"github.com/BryanMwangi/pine"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	module "github.com/tabibumrs/tabibu-server/modules"
@@ -10,7 +8,7 @@ import (
 	"github.com/tabibumrs/tabibu-server/modules/patients/messaging"
 	"github.com/tabibumrs/tabibu-server/modules/patients/privileges"
 	"github.com/tabibumrs/tabibu-server/modules/patients/repo"
-	"github.com/tabibumrs/tabibu-server/pkg/broker"
+	"github.com/tabibumrs/tabibu-server/pkg/notify/realtime"
 )
 
 // Service is the cross-module contract for patient data access.
@@ -27,9 +25,20 @@ type Module struct {
 var _ Service = (*Module)(nil) // compile-time: Module must satisfy Service
 
 func New(deps module.Deps) *Module {
+	// Realtime broadcast: any client connected with patients:read AND passing
+	// the per-record ACL check (resourceTable "patients" — the update carries
+	// the full patient, so an individually-restricted record must not reach
+	// someone without an explicit grant, the same check GET /patients/:id
+	// already enforces) receives a type:"update" envelope on
+	// messaging.TopicPatientUpdates — see PublishPatientRegistered. Registering
+	// here, not in RegisterSubscriptions, matches RegisterBroadcastTopic's own
+	// documented call site (design.md §15 item 2) — it just records the
+	// topic/privilege/table triple, no broker needed yet.
+	realtime.RegisterBroadcastTopic(messaging.TopicPatientUpdates, privileges.Read, "patients")
+
 	return &Module{
 		Repository: repo.New(deps.DB),
-		messaging:  messaging.New(deps.Broker, deps.Email, deps.SMS),
+		messaging:  messaging.New(deps.Broker),
 		auth:       deps.Auth,
 	}
 }
@@ -67,13 +76,12 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Delete("/:id/identifiers/:identifierId", h.VoidIdentifier)
 }
 
-// RegisterSubscriptions implements module.SubscribingModule.
-// The provided ctx controls the lifetime of all consumer goroutines.
-func (m *Module) RegisterSubscriptions(ctx context.Context, b broker.Broker) {
-	if err := m.messaging.Subscribe(ctx, b); err != nil {
-		panic("patients: failed to register subscriptions: " + err.Error())
-	}
-}
+// Note: patients no longer implements module.SubscribingModule — it doesn't
+// consume any broker topic itself. Welcome email/SMS is now the notifications
+// module's job (PublishPatientRegistered sends it a NotificationRequest,
+// design.md §13); TopicPatientUpdates (design.md §22) has no subscriber in
+// this module either, only the realtime hub (wired via RegisterBroadcastTopic
+// in New() above, subscribed from cmd/server.go).
 
 // Service returns the cross-module read interface.
 // Other modules depend on this, never on *Module directly.

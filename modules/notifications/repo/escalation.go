@@ -7,9 +7,13 @@ import (
 )
 
 // GetEscalationCandidates returns unread notification targets that:
-//   - received a push or SMS delivery older than threshold
+//   - received a push, SMS, or realtime delivery older than threshold
 //   - have not yet received a successful or pending email delivery
 //   - belong to a person with a known email address
+//
+// realtime is included alongside push/sms because it's a full substitute for
+// push when the recipient is connected (design.md §15 item 1) — the same
+// "already notified" semantics apply.
 //
 // Raw SQL is used here because the multi-join subquery cannot be expressed cleanly
 // through GORM's query builder (§9 design.md).
@@ -29,7 +33,7 @@ func (r *Repo) GetEscalationCandidates(ctx context.Context, threshold time.Durat
 		JOIN notification_targets nt ON nt.id  = nd.notification_target_id
 		JOIN notifications n          ON n.id   = nt.notification_id
 		JOIN persons p                ON p.id   = nt.person_id
-		WHERE nd.channel IN ('push', 'sms')
+		WHERE nd.channel IN ('push', 'sms', 'realtime')
 		  AND nd.created_at < ?
 		  AND nt.is_read    = false
 		  AND nt.voided     = false

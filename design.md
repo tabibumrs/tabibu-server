@@ -243,10 +243,16 @@ Multiple modules subscribe to the same topic by using **different consumer group
 group receives an independent copy of every message (fan-out). Same group = competing consumers.
 
 ```
-patients.registered topic
-  └── group: patients-notifications  → patients/messaging (welcome email/SMS)
-  └── group: pharmacy-patients       → pharmacy/messaging (create medication profile)
+patients.updates topic
+  └── group: realtime.hub            → pkg/notify/realtime (fans out to connected clients — §22)
+  └── group: pharmacy-patients       → pharmacy/messaging (hypothetical — create medication profile)
 ```
+
+The first group is real (`realtime.hub`, subscribed by `Hub.Subscribe`, §22); the second
+illustrates that a topic already carrying a realtime broadcast can still gain an ordinary
+subscriber later with zero interference — each group gets its own independent copy, per the
+`Broker.Subscribe` contract below. §22 covers this in more depth for the realtime case
+specifically.
 
 Consumer group name constants live in `constants.go` of the subscribing module — not hardcoded
 inline.
@@ -596,6 +602,11 @@ b.Publish(ctx, broker.Message{
     Payload: payload,
 })
 ```
+
+This shape is illustrative (`appointmentsMessaging` isn't a real package yet); for a real,
+working publish call, see `modules/patients/messaging/messaging.go`'s
+`PublishPatientRegistered` (§22) — welcome email/SMS on patient registration, no `Action`
+needed for that one.
 
 The topic constant and `NotificationRequest` type are **owned by the notifications module**
 since it is the consumer. Publishing modules import them — never hardcode the topic string.
@@ -1462,3 +1473,361 @@ optional `?reason=` query param (not a JSON body — no other `DELETE` route in 
 expects one), reads `voided_by` from `claims.UserID`, and returns `204 No Content`. A second
 void on an already-voided row 404s rather than silently succeeding (repo methods check
 `RowsAffected`).
+
+---
+
+## 22. Realtime WebSockets
+
+Two independent WebSocket endpoints exist. Pine's own `websocket` package
+(`github.com/BryanMwangi/pine/websocket`) provides a single-connection upgrade helper
+(`websocket.New`) and file-tailing utilities (`websocket.Watch`/`WatchFile`/`WatchFolder`),
+but no multi-client hub — that piece (`pkg/notify/realtime`) is this codebase's own, built the
+same way every other cross-cutting concern in this doc is: a `pkg/` package behind an
+interface, consumed by modules that never see the concrete type unless they specifically need
+to (§6).
+
+| Endpoint                             | Owner                     | Lifetime                     | Carries                                                  |
+| ------------------------------------- | -------------------------- | ------------------------------ | ----------------------------------------------------------- |
+| `GET /v1/notifications/realtime/ws`  | `modules/notifications`   | Whole app session (one per login) | notifications, generic realtime updates, (reserved) audit-log pushes |
+| `GET /v1/admin/logs/ws`              | `modules/admin`           | Page-scoped (log viewer open)  | raw log-file bytes — not the `{type,data}` envelope below     |
+
+They're deliberately separate connections, not one and not four — see the "Why not one /
+why not four" reasoning in `pkg/notify/realtime`'s own package doc comment (`hub.go`) before
+adding a third. In short: log-tailing is high-volume/single-purpose/page-scoped and Pine
+already solves it for free; notifications/updates/audit-log are low-volume/structured/
+session-scoped and share one connection because they share identical delivery semantics — a
+`type` field on one envelope is enough, splitting them would only 3x the handshake/auth/
+registry bookkeeping for traffic that's already indistinguishable in shape.
+
+The frontend-facing counterpart of everything in this section is `tabibu/design.md` §15 —
+that doc covers the client's connection/auth/reconnect contract; this section covers how the
+server implements and how modules hook into it.
+
+### The wire format
+
+Every frame, both directions, is one JSON object (`pkg/notify/realtime/envelope.go`):
+
+```go
+type Envelope struct {
+    Type string          `json:"type"` // "notification" | "update" | "audit_log"
+    Data json.RawMessage `json:"data,omitempty"`
+}
+```
+
+`Data`'s shape depends on `Type`:
+
+```go
+// pkg/notify (parent package — see "Why ActionPayload lives one level up" below)
+type ActionPayload struct {
+    ActionType string         `json:"actionType"`
+    Module     string         `json:"module"`
+    Params     map[string]any `json:"params,omitempty"`
+}
+
+// pkg/notify/realtime/envelope.go
+type NotificationPayload struct {
+    Title  string                `json:"title"`
+    Body   string                `json:"body"`
+    Action *notify.ActionPayload `json:"action,omitempty"`
+    Data   map[string]any        `json:"data,omitempty"`
+}
+
+type UpdatePayload struct {
+    Module   string                `json:"module"`
+    Action   string                `json:"action"`   // CRUD-shaped: "created"|"updated"|"voided"
+    Params   map[string]any        `json:"params,omitempty"`
+    Navigate *notify.ActionPayload `json:"navigate,omitempty"`
+    Data     json.RawMessage       `json:"data,omitempty"`
+}
+
+type AuditLogPayload struct { // reserved — see "Audit-log push" below
+    Module      string          `json:"module"`
+    Action      string          `json:"action"`
+    Params      map[string]any  `json:"params,omitempty"`
+    PerformedBy string          `json:"performed_by,omitempty"`
+    Data        json.RawMessage `json:"data,omitempty"`
+}
+```
+
+**No raw table/column names ever appear in a payload.** `UpdatePayload`/`AuditLogPayload`
+originally carried `resource_table`/`resource_id` — reworked to the same `module` + `params`
+vocabulary `NotificationAction` already established (§13) after review: the client has no use
+for a SQL table name, only enough to know *what changed* (`module`, `action`) and *which
+record* (`params`, in whatever key vocabulary the publishing module defines — e.g.
+`{"patient_id": "..."}"`, never a raw column). `Navigate`/`Action` reuse the exact same
+`ActionPayload` shape — one navigation-intent vocabulary across the whole envelope, not two,
+and the same one `NotificationAction` (§13) already uses for tap-through routing.
+
+**Why `ActionPayload` lives in `pkg/notify`, not `pkg/notify/realtime`:** `pkg/notify/realtime`
+already imports `pkg/notify` (for `RealtimeSender`/`RealtimeMessage`). Defining `ActionPayload`
+in the child package too and having the parent's `RealtimeMessage` reference it would be an
+import cycle — so it lives at the parent level instead, and `envelope.go` imports it back down
+(`notify.ActionPayload`), same direction every other `pkg/notify/realtime` type already
+depends in.
+
+**Why this isn't the same type as `modules/notifications/models.NotificationAction`:** it's
+structurally identical (`ActionType`/`Module`/`Params`) but a separate Go type, because `pkg/`
+must never import `modules/` (§1/§3). `mapAction` in
+`modules/notifications/messaging/messaging.go` converts one to the other at the one place they
+meet — `dispatchRealtime`, forwarding the DB-persisted `NotificationAction` (§13) out over the
+wire, which `dispatchPush` still doesn't do (a pre-existing gap in Expo push forwarding, not
+introduced here — separate from this system).
+
+### Identity: keyed by `person_id`, not `user_id`
+
+`notification_targets`/`push_notification_data` are keyed by `person_id` (§13 — covers
+patients, who may have no user account, not just staff). A WebSocket connection authenticates
+with the normal app JWT, whose claims previously only carried `UserID`. `pkg/auth.Claims`
+gained a `PersonID` field, populated once at login
+(`modules/admin/handlers/auth_handlers.go`'s `Login`, where `user.PersonID` is already in
+scope from `h.repo.Authenticate`) — so `realtime.Hub` can be keyed by `person_id` directly,
+the same identifier notification delivery already uses, with **no extra DB lookup** on the
+dispatch hot path.
+
+`Conn` (`pkg/notify/realtime/conn.go`) additionally caches `UserID`, `RoleID`, `IsSuperAdmin`,
+and the role's resolved privilege list — all read once at connect time
+(`pkg/notify/realtime/handler.go`, via `auth.ParseToken` + `RBACChecker.ListPrivileges`) and
+held for the connection's lifetime. `UserID` is needed separately from `PersonID` because
+per-record ACL (`restricted_resources`/`resource_access_grants`, §17) is keyed by user, not
+person — see "Per-record ACL on broadcasts" below. Caching the privilege list means
+privilege-filtered broadcast (below) never hits the DB per message; a role's privileges
+changing mid-session take effect on reconnect, the same staleness window the HTTP JWT itself
+already has.
+
+### Channel 1 — Notifications: realtime replaces push
+
+`modules/notifications/messaging/messaging.go`'s `dispatch()` tries realtime **before**, not
+alongside, push:
+
+```go
+case "push":
+    if m.realtime != nil && m.realtime.IsConnected(r.PersonID) {
+        return m.dispatchRealtime(ctx, notif, target, r.PersonID)
+    }
+    return m.dispatchPush(ctx, notif, target, r.PersonID)
+```
+
+A connected recipient never also gets a push notification for the same event — realtime is a
+substitute, not an addition. `notification_deliveries.channel = "realtime"` records it exactly
+like any other channel (that column is open-ended text, §13 — no migration needed). The
+escalation job (§16) treats `realtime` the same as `push`/`sms` when deciding whether an
+unread notification needs to escalate to email — a realtime delivery already reached the
+recipient, same as a push would have.
+
+`Manager` takes a `notify.RealtimeSender` (the narrow interface — `Send`/`IsConnected`, same
+shape as `EmailSender`/`SMSSender`/`PushSender`, §6); the concrete implementation
+(`*realtime.Hub`) is constructed once in `cmd/server.go` and threaded through `module.Deps`.
+
+### Channel 2 — Generic realtime updates: `RegisterBroadcastTopic`
+
+This is how **any** module pushes a live "this changed" signal, with **no new publish-side
+API** — a module keeps calling `broker.Publish` on its own topic exactly as §5 already
+describes. The only new step is a one-time registration telling the Hub which topics to also
+fan out over WebSocket:
+
+```go
+// pkg/notify/realtime/topics.go
+func RegisterBroadcastTopic(topic, requiredPrivilege, resourceTable string)
+```
+
+Call once, from the owning module's `New()` (mirrors where every other one-time registration
+in this codebase happens — privilege registration, §17's `pkg.Register`). `resourceTable` is
+optional (`""` to skip): see "Per-record ACL on broadcasts" below for what setting it does.
+Published payloads on a registered topic are expected to already be `UpdatePayload`-shaped
+JSON — the Hub forwards `msg.Payload` verbatim, it does not reshape it, so the publishing
+module is responsible for marshalling the right shape before calling `broker.Publish`.
+
+`Hub.Subscribe(ctx, b)` (called once at startup, in `cmd/server.go`, right after every module
+has had the chance to call `RegisterBroadcastTopic` during construction) subscribes to every
+registered topic under consumer group `"realtime.hub"`, using `broker.SubscribeWithRetry`
+(§5's dead-letter/retry story, plus staggered backoff — 5s then 15s — so a broker still coming
+up at boot doesn't take a topic down permanently; a topic that still fails after retries is
+logged and skipped, not fatal to server startup — realtime broadcast being unavailable for one
+topic is a degraded feature, not a reason the whole server should fail to start).
+
+#### Worked example: `modules/patients`
+
+`PublishPatientRegistered` (`modules/patients/messaging/messaging.go`), called by the handler
+after a successful `Register` DB write (same "publish inline after the write" pattern as §5),
+publishes to **two** topics from one call — one per genuinely different concern, not two
+copies of the same thing:
+
+```go
+func (m *Manager) PublishPatientRegistered(ctx context.Context, p models.Patient) error {
+    // 1. A tracked, dispatched notification — owned and consumed by the notifications
+    //    module (§13), not sent directly here. Welcome email/SMS used to be hand-rolled
+    //    in this module's own broker subscriber; that subscriber is gone now — patients
+    //    asks the notifications module to do it instead, the same way every other module
+    //    that wants a persistent notification does.
+    req := notifmsg.NotificationRequest{
+        Type:       "patient.registered",
+        Title:      "Welcome to Tabibu, " + p.Person.GivenName,
+        Body:       "Dear " + p.Person.GivenName + " " + p.Person.FamilyName + ", your registration is complete.",
+        Recipients: []notifmsg.Recipient{{PersonID: p.ID, Email: email, Phone: phone}},
+        Channels:   []string{"email", "sms"},
+    }
+    payload, _ := json.Marshal(req)
+    if err := m.broker.Publish(ctx, broker.Message{Topic: notifmsg.TopicNotificationRequest, Payload: payload}); err != nil {
+        return err
+    }
+
+    // 2. A live broadcast for anyone currently connected — a completely different
+    //    audience and delivery model from #1 (no DB row, no retry/escalation, gone the
+    //    instant it's sent if nobody's listening).
+    return m.publishUpdate(ctx, "created", p)
+}
+
+func (m *Manager) publishUpdate(ctx context.Context, action string, p models.Patient) error {
+    data, _ := json.Marshal(p) // full Patient, Person embedded — see below
+    update := realtime.UpdatePayload{
+        Module: "patients",
+        Action: action,
+        Params: map[string]any{"patient_id": p.ID},
+        Data:   data,
+    }
+    payload, _ := json.Marshal(update)
+    return m.broker.Publish(ctx, broker.Message{
+        Topic:   TopicPatientUpdates,
+        Key:     []byte(p.ID), // doubles as the ACL resource id — see below
+        Payload: payload,
+    })
+}
+```
+
+`notifmsg` is `modules/notifications/messaging`, imported under an alias since patients has its
+own package also named `messaging` — `TopicNotificationRequest`/`NotificationRequest`/
+`Recipient` are owned by the notifications module exactly as §13 describes; patients (like any
+publisher) only ever imports them, never redefines its own copy. Note what's now gone from this
+module entirely: no `Subscribe`, no `onPatientRegistered`, no `notify.EmailSender`/`SMSSender`
+fields on `Manager` — patients no longer sends email/SMS itself, and no longer implements
+`module.SubscribingModule` at all (it doesn't consume any broker topic; see the "no longer a
+SubscribingModule" note in `patients.go`).
+
+`modules/patients/patients.go`'s `New()`:
+
+```go
+realtime.RegisterBroadcastTopic(messaging.TopicPatientUpdates, privileges.Read, "patients")
+```
+
+Any connected client holding `patients:read` (and passing the per-record ACL check, since
+`resourceTable` is set — see next section) receives the **full** patient record — Person
+embedded, no follow-up `GET /patients/:id` needed. `models.Patient`/`personsmodels.Person`
+already carry the same `json` tags the REST API returns (§7's "1:1 domain struct" pattern), so
+there's no separate wire-shape to maintain.
+
+#### Two topics, two audiences — not a fan-out opportunity here, but fan-out still works fine
+
+It might look like `TopicNotificationRequest` and `TopicPatientUpdates` could be collapsed into
+one topic with two consumer groups (§5's fan-out model). They're kept separate because they
+serve genuinely different purposes, not because of a technical limitation: a
+`NotificationRequest` asks the notifications module to create a tracked, retried, escalatable
+DB record for specific named recipients; an `UpdatePayload` broadcast is fire-and-forget to
+*whoever happens to be connected right now*, no DB row, no retry, gone the instant it's sent if
+nobody's listening. Different audiences, different guarantees — one topic per concern, per §5's
+own topic-naming philosophy (`<module>.<event>`), not one topic multiplexing two unrelated
+schemas.
+
+**Fan-out itself is completely unaffected by any of this.** If a *different* topic is being
+designed from scratch and its payload is already `UpdatePayload`-shaped, `RegisterBroadcastTopic`
+just adds `"realtime.hub"` as one more independent consumer group on it, coexisting with however
+many other groups already subscribe — exactly §5's fan-out model, no special-casing, and this
+is real today: `TopicPatientUpdates` itself could gain a second, unrelated consumer group
+tomorrow (say, an analytics module counting registrations) and the realtime broadcast would
+neither know nor care. `broker.Broker`'s own contract guarantees this: "*Independent groups
+each receive their own copy*" (`pkg/broker/broker.go`). Adding or removing a realtime
+subscriber on a topic never slows down, blocks, or drops messages for that topic's other
+consumers, and vice versa — each group's delivery is independent, retried independently (§5's
+dead-letter behaviour applies per-group), and one group's slow/failing handler has no effect on
+another's.
+
+### Per-record ACL on broadcasts
+
+Privilege filtering (`c.hasPrivilege`, cached on `Conn`) is necessary but not sufficient —
+`§17`'s per-record ACL (`restricted_resources`/`resource_access_grants`, enforced by
+`RBACChecker.CanAccessResource`, e.g. `GET /patients/:id` at
+`modules/patients/handlers/get_handlers.go`) can restrict an *individual* record beyond what
+role privileges alone would allow. A broadcast that only checked privilege would leak an
+individually-restricted record's data to anyone holding the role-level privilege — silently
+bypassing a check the equivalent `GET` endpoint enforces.
+
+`RegisterBroadcastTopic`'s third argument closes this gap. When `resourceTable != ""`,
+`Hub.Subscribe`'s delivery filter additionally calls
+`ResourceChecker.CanAccessResource(ctx, conn.userID, conn.roleID, conn.superAdmin,
+resourceTable, string(msg.Key))` per candidate connection before delivering — using the
+broker message's own `Key` as the resource id, so a publishing module must set `Key` to the
+record's id (as `publishUpdate` does above). `ResourceChecker` is a one-method interface local
+to `pkg/notify/realtime` (structurally matching `pkg/rbac.Checker.CanAccessResource`) rather
+than importing `module.RBACChecker` — keeps `pkg/notify/realtime` from depending on
+`modules/`, consistent with every other `pkg/` package in this codebase. `realtime.NewHub`
+takes anything satisfying it; `cmd/server.go` passes `deps.Auth.RBAC` (its method set already
+satisfies the narrower interface structurally, no conversion needed).
+
+This check is genuinely opt-in, not just documented-but-inert: topics that never need it
+(`resourceTable: ""` — e.g. the reserved `audit.logged` topic below, since audit rows aren't
+individually restrictable) pay zero extra cost. Topics that opt in pay one `CanAccessResource`
+call per candidate connection per message — cheap for the common case, since `pkg/rbac`'s own
+implementation short-circuits immediately for an unrestricted record (one indexed lookup, not
+a join) before ever reaching the grant/privilege checks.
+
+### Channel 3 — Audit-log push (reserved, not active)
+
+`audit_logs` writing itself doesn't exist yet (tracked separately — `pkg/audit` is a future
+`docs/roadmap.md` item). The realtime plumbing for it is reserved now so it's ready the moment
+a writer exists: `pkg/notify/realtime/topics.go`'s `init()` registers `"audit.logged"` with
+privilege `admin:audit:view` and envelope type `audit_log` — inert until something actually
+calls `broker.Publish` on that topic. No `resourceTable` — audit rows aren't individually
+restrictable.
+
+### Admin log streaming — a different protocol, on purpose
+
+`GET /v1/admin/logs/ws` streams the server's own log files (`tabibu-server.log` — Pine's
+unstructured logger; `tabibu-access.log` — `pkg/logging`'s structured JSON request log, both
+under `cfg.Server.LogLocation`). This is **not** the `{type,data}` envelope above — frames here
+are raw log bytes, because the two things this endpoint streams (a file's tail, then appended
+bytes) don't need a routing envelope at all.
+
+Pine's own `websocket.WatchFile` looks like the obvious fit but can't support switching which
+file is being tailed on the same connection: reading its source
+(`websocket/file.go`) shows it spawns a goroutine that exclusively calls `conn.Conn.ReadMessage()`
+in a loop — reading inbound frames only to detect disconnect, **discarding their content**. A
+client control message (`{"file":"access"}`) sent on that connection would never reach handler
+code. Instead, `modules/admin/handlers/logs_handler.go`'s `logsWatcher` is built directly on
+the lower-level primitive `WatchFile`/`WatchFolder` are themselves built from —
+`websocket.Watch(dir, done, onChange func(absPath string))` — and owns the connection's one
+and only reader itself (`readControlMessages`), so a `{"file": "server"|"access"}` frame can
+switch the tail target on the same connection instead of requiring a reconnect. One `Watch`
+call covers both files since they live in the same directory; `onFileChanged` is a no-op
+unless the changed file matches whichever one is currently selected.
+
+Auth here — and on the primary realtime endpoint — is a manual `?token=` query-param parse
+(falling back to `Authorization: Bearer`), resolved **before** the WebSocket upgrade happens
+(the handler is a plain `func(*pine.Ctx) error` that calls `websocket.New(...)`'s returned
+handler itself, rather than registering that handler directly as the route) so a rejected
+caller gets a clean `apierr` HTTP response instead of an upgrade immediately followed by a
+close. Neither endpoint chains the standard `m.auth.Middleware`-based route groups the rest of
+`/admin`/`/v1` use (§8/§17) — that middleware only ever reads the `Authorization`
+header/cookie, and a browser cannot set custom headers on a WebSocket handshake. This mirrors
+the extension module's `ProxyUI`/`LogsWS` (§20), which face the identical constraint.
+
+### What's built, what isn't
+
+| Piece                                                              | Status                                                             |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Hub (connection registry, ping/pong keepalive, reconnect-friendly)    | Done — `pkg/notify/realtime`                                       |
+| Notifications: realtime-before-push, delivery tracking, escalation    | Done                                                                |
+| Generic broadcast (`RegisterBroadcastTopic`) + per-record ACL         | Done — `modules/patients` is the one real producer so far           |
+| Admin log streaming, switchable single connection                     | Done                                                                |
+| Audit-log push                                                        | Plumbing only — no `pkg/audit` writer exists yet                    |
+| Frontend data-handling layer (connect/parse/hold, `subscribeToUpdates`) | Done — `tabibu/store/notifications-store.ts`, see `tabibu/design.md` §15 |
+| Frontend screen rendering (toasts, live-patched lists, navigation)     | **Not started** — deliberately out of scope so far                  |
+| Other modules publishing their own `RegisterBroadcastTopic` updates   | Not started — `patients.updates` is the only registered topic today  |
+
+When adding a new module's realtime updates, follow the patients example above: publish a
+dedicated `UpdatePayload`-shaped topic for the broadcast (separate from any
+`TopicNotificationRequest` publish the same event might also warrant, per "Two topics, two
+audiences" above — they serve different audiences, not the same one twice); always set
+`resourceTable` if the resource in question can ever be individually restricted via §17's ACL
+system, even if it can't be restricted at the specific moment your first call site fires (a
+"created" event is safe today, but the same publish helper will very likely be reused for
+"updated"/"voided" on records that
+*can* be restricted by then).

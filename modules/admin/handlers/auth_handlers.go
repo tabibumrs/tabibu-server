@@ -41,6 +41,7 @@ func (h *Handler) Login(c *pine.Ctx) error {
 
 	claims := auth.Claims{
 		UserID:       user.ID,
+		PersonID:     user.PersonID,
 		RoleID:       user.RoleID,
 		DepartmentID: user.DepartmentID,
 		Email:        *person.Email,

@@ -48,6 +48,7 @@ import (
 	"github.com/tabibumrs/tabibu-server/pkg/notify/providers/postal"
 	notifySES "github.com/tabibumrs/tabibu-server/pkg/notify/providers/ses"
 	"github.com/tabibumrs/tabibu-server/pkg/notify/providers/twilio"
+	"github.com/tabibumrs/tabibu-server/pkg/notify/realtime"
 	"github.com/tabibumrs/tabibu-server/pkg/offline"
 	"github.com/tabibumrs/tabibu-server/pkg/rbac"
 	"github.com/tabibumrs/tabibu-server/pkg/storage"
@@ -153,9 +154,22 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		APIKeys:         &cfg.APIKeys,
 	}
 
-	adminModule := admin.New(deps)
+	adminModule := admin.New(deps, admin.Config{LogLocation: cfg.Server.LogLocation})
 	deps.Auth.RBAC = rbac.New(adminModule)
 	adminModule.SetRBAC(deps.Auth.RBAC)
+
+	// Hub is the realtime WebSocket connection registry (design.md §15) — the
+	// piece Pine itself doesn't provide. Needs deps.Auth.RBAC (just set above)
+	// for per-record ACL enforcement on broadcasts that opt into it via
+	// RegisterBroadcastTopic's resourceTable param — module.RBACChecker's
+	// method set already satisfies realtime.ResourceChecker structurally, no
+	// conversion needed. Shared across every module via deps.Realtime for
+	// point-to-point sends, and passed explicitly into notifications.New
+	// below (which also needs the concrete *Hub, not just the narrow
+	// RealtimeSender interface, to mount the WebSocket route itself).
+	hub := realtime.NewHub(deps.Auth.RBAC)
+	deps.Realtime = hub
+
 	patientsModule := patients.New(deps)
 
 	extRuntime := pkgextension.New(pkgextension.Deps{
@@ -266,7 +280,7 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		orders.New(deps),
 		persons.New(deps),
 		visitsModule,
-		notifications.New(deps, notifications.Config{
+		notifications.New(deps, hub, notifications.Config{
 			EscalationThreshold: cfg.Notifications.EscalationThreshold,
 			EscalationInterval:  cfg.Notifications.EscalationInterval,
 		}),
@@ -292,6 +306,14 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	}
 	cronRunner.Start()
 	go func() { _ = extRuntime.StartAll(ctx) }()
+
+	// Subscribe the realtime hub to every topic registered via
+	// realtime.RegisterBroadcastTopic — done after the mods loop above so
+	// every module has already had the chance to register during its own
+	// construction (design.md §15 item 2). Never fails server startup: a
+	// broker that isn't reachable yet only degrades realtime broadcast, it
+	// doesn't block the server from serving everything else (see Hub.Subscribe).
+	hub.Subscribe(ctx, messageBroker)
 
 	// Hot-reload: when tabibu.toml changes on disk, re-read settings that
 	// don't require a full restart. The api_keys pointer in AuthDeps already

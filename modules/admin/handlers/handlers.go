@@ -16,8 +16,9 @@ type Handler struct {
 	tokenTTL        time.Duration
 	superAdminEmail string
 	devMode         bool
+	logLocation     string
 }
 
-func New(r repo.Repository, rbac module.RBACChecker, jwtSecret string, tokenTTL time.Duration, superAdminEmail string, devMode bool) *Handler {
-	return &Handler{repo: r, rbac: rbac, jwtSecret: jwtSecret, tokenTTL: tokenTTL, superAdminEmail: superAdminEmail, devMode: devMode}
+func New(r repo.Repository, rbac module.RBACChecker, jwtSecret string, tokenTTL time.Duration, superAdminEmail string, devMode bool, logLocation string) *Handler {
+	return &Handler{repo: r, rbac: rbac, jwtSecret: jwtSecret, tokenTTL: tokenTTL, superAdminEmail: superAdminEmail, devMode: devMode, logLocation: logLocation}
 }

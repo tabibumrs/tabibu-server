@@ -21,6 +21,7 @@ type Deps struct {
 	Email     notify.EmailSender
 	SMS       notify.SMSSender
 	Push      notify.PushSender
+	Realtime  notify.RealtimeSender
 	Store     storage.ObjectStore
 	Broker    broker.Broker
 	NetStatus *netstatus.Monitor
