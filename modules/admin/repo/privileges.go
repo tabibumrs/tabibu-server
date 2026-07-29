@@ -8,8 +8,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// GetRolePrivileges returns every privilege string granted to roleID.
-func (r *Repo) GetRolePrivileges(ctx context.Context, roleID int) ([]string, error) {
+// ListRolePrivileges returns every privilege string granted to roleID.
+func (r *Repo) ListRolePrivileges(ctx context.Context, roleID int) ([]string, error) {
 	var privileges []string
 	err := r.db.WithContext(ctx).
 		Model(&models.RolePrivilege{}).
@@ -19,6 +19,23 @@ func (r *Repo) GetRolePrivileges(ctx context.Context, roleID int) ([]string, err
 		return nil, fmt.Errorf("admin: get role privileges: %w", err)
 	}
 	return privileges, nil
+}
+
+func (r *Repo) HasRolePrivilege(ctx context.Context, roleID int, priv string) (bool, error) {
+	var exists bool
+	err := r.db.WithContext(ctx).
+		Raw(`
+			SELECT EXISTS (
+				SELECT 1
+				FROM role_privileges
+				WHERE role_id = ? AND privilege = ?
+			)
+		`, roleID, priv).
+		Scan(&exists).Error
+	if err != nil {
+		return false, fmt.Errorf("admin: check role privilege: %w", err)
+	}
+	return exists, nil
 }
 
 func (r *Repo) GrantPrivileges(ctx context.Context, roleID int, privileges []string) error {

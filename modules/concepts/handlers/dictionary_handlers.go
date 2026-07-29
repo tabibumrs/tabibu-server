@@ -1,8 +1,6 @@
 package handlers
 
 import (
-	"fmt"
-
 	"github.com/BryanMwangi/pine"
 	"github.com/tabibumrs/tabibu-server/modules/concepts/models"
 	"github.com/tabibumrs/tabibu-server/pkg/apierr"
@@ -21,12 +19,12 @@ func (h *Handler) ListConcepts(c *pine.Ctx) error {
 		IncludeRetired: c.Query("include_retired") == "true",
 	}
 	if v := c.Query("class_id"); v != "" {
-		if n, convErr := parseIntQuery(v); convErr == nil {
+		if n, convErr := listquery.ParseUintQuery(v); convErr == nil {
 			filters.ClassID = n
 		}
 	}
 	if v := c.Query("datatype_id"); v != "" {
-		if n, convErr := parseIntQuery(v); convErr == nil {
+		if n, convErr := listquery.ParseUintQuery(v); convErr == nil {
 			filters.DatatypeID = n
 		}
 	}
@@ -66,15 +64,4 @@ func (h *Handler) ListConceptDatatypes(c *pine.Ctx) error {
 		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.JSON(page)
-}
-
-func parseIntQuery(s string) (int, error) {
-	n := 0
-	for _, ch := range s {
-		if ch < '0' || ch > '9' {
-			return 0, fmt.Errorf("not an integer")
-		}
-		n = n*10 + int(ch-'0')
-	}
-	return n, nil
 }

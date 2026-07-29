@@ -26,7 +26,7 @@ type Deps struct {
 	Broker    broker.Broker
 	NetStatus *netstatus.Monitor
 	Auth      AuthDeps
-	Dev       bool // true when the server was started with --dev (HTTP, insecure cookies)
+	Dev       bool
 }
 
 // RBACChecker matches pkg/rbac.Checker's public methods. Defined here, not in

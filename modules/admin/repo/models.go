@@ -2,6 +2,7 @@ package repo
 
 import (
 	"github.com/tabibumrs/tabibu-server/modules/admin/models"
+	personsrepo "github.com/tabibumrs/tabibu-server/modules/persons/repo"
 	"github.com/tabibumrs/tabibu-server/pkg/enums"
 	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
@@ -20,18 +21,20 @@ type UserWithPerson struct {
 // Where(...) clause in listUsersQuery has an obvious local reminder to
 // update them too.
 type ListUsersFilters struct {
-	Query  string
-	RoleID int
+	Query          string
+	RoleID         int
+	IncludeRetired bool
 }
 
 var ListUsersSortOptions = []listquery.SortOption{
-	{Field: "created_at", Label: "Account creation date"},
-	{Field: "username", Label: "Username"},
+	{Field: "created_at", Type: listquery.FieldTypeDate, Label: "Account creation date"},
+	{Field: "username", Type: listquery.FieldTypeString, Label: "Username"},
 }
 
 var ListUsersFilterOptions = []listquery.FilterOption{
-	{Field: "query", Type: "string", Label: "Search by name, username, or email"},
-	{Field: "role", Type: "int", Label: "Filter by role id"},
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by name, username, or email"},
+	{Field: "role", Type: listquery.FieldTypeInt, Label: "Filter by role id"},
+	{Field: "include_retired", Type: listquery.FieldTypeBool, Label: "Include retired users"},
 }
 
 // CreateUserWithPersonRequest holds all fields needed to create a person
@@ -47,4 +50,18 @@ type CreateUserWithPersonRequest struct {
 	Password     string
 	RoleID       int
 	DepartmentID int64
+}
+
+// UpdateUserRequest carries a partial update — nil fields are left
+// unchanged. Never includes PasswordHash; that stays ResetPassword's job
+// alone, and never PersonID, which is an identity link, not an editable
+// attribute. Person reuses modules/persons/repo's own request type — that
+// module owns person-field editing, admin just forwards to it (see
+// Repo.persons/SetPersons).
+type UpdateUserRequest struct {
+	Username     *string
+	RoleID       *int
+	DepartmentID *int64
+	Specialty    *int
+	Person       *personsrepo.UpdatePersonRequest
 }

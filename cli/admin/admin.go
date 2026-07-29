@@ -22,6 +22,6 @@ that — e.g. a specific patient record visible only to an explicit list
 of users regardless of their role's privileges. All commands here talk
 to a running server's HTTP API.`,
 	}
-	cmd.AddCommand(usersCmd(), rolesCmd(), privilegeCmd(), resourceCmd())
+	cmd.AddCommand(usersCmd(), rolesCmd(), departmentsCmd(), privilegeCmd(), resourceCmd())
 	return cmd
 }

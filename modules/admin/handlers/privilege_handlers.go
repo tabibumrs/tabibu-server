@@ -107,7 +107,7 @@ func (h *Handler) ListRolePrivileges(c *pine.Ctx) error {
 	if err != nil {
 		return h.Error(c, apierr.CodeInvalidRoleID)
 	}
-	privs, err := h.repo.GetRolePrivileges(c.Context(), roleID)
+	privs, err := h.repo.ListRolePrivileges(c.Context(), roleID)
 	if err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}

@@ -44,6 +44,17 @@ type User struct {
 
 func (User) TableName() string { return "users" }
 
+// Redact clears fields that must never leave the server — the password hash
+// and failed-login counter. LockedUntil is kept: it's not sensitive, and a
+// client can use it to render "account locked until <time>". Call Redact on
+// any User headed for a client, wherever that send happens (login response,
+// account lookup, realtime broadcast, any future endpoint that returns a
+// User).
+func (u *User) Redact() {
+	u.PasswordHash = ""
+	u.FailedLoginAttempts = 0
+}
+
 type UserSettings struct {
 	UserID    string          `json:"user_id" gorm:"primaryKey;column:user_id;type:uuid"`
 	Settings  json.RawMessage `json:"settings" gorm:"column:settings;serializer:json"`
@@ -54,10 +65,14 @@ type UserSettings struct {
 func (UserSettings) TableName() string { return "user_settings" }
 
 type Role struct {
-	ID          int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	Name        string  `json:"name" gorm:"column:name"`
-	RoleGroup   string  `json:"role_group" gorm:"column:role_group"`
-	Description *string `json:"description,omitempty" gorm:"column:description"`
+	ID           int        `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Name         string     `json:"name" gorm:"column:name"`
+	RoleGroup    string     `json:"role_group" gorm:"column:role_group"`
+	Description  *string    `json:"description,omitempty" gorm:"column:description"`
+	Retired      bool       `json:"retired" gorm:"column:retired"`
+	RetiredBy    *string    `json:"retired_by,omitempty" gorm:"column:retired_by;type:uuid"`
+	DateRetired  *time.Time `json:"date_retired,omitempty" gorm:"column:date_retired"`
+	RetireReason *string    `json:"retire_reason,omitempty" gorm:"column:retire_reason"`
 }
 
 func (Role) TableName() string { return "roles" }

@@ -1,0 +1,93 @@
+package repo
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/tabibumrs/tabibu-server/modules/visits/models"
+)
+
+// UpdateVisit applies only the fields req sets, then re-fetches the row. If
+// VisitTypeID changes, CareSetting is re-derived from the newly-resolved
+// visit type, same as CreateVisit does at creation time.
+func (r *Repo) UpdateVisit(ctx context.Context, id int64, req models.UpdateVisitRequest) (models.Visit, error) {
+	updates := map[string]any{}
+	if req.VisitTypeID != nil {
+		var vt models.VisitType
+		if err := r.db.WithContext(ctx).Where("id = ? AND retired = false", *req.VisitTypeID).First(&vt).Error; err != nil {
+			return models.Visit{}, fmt.Errorf("visits: update visit: %w", ErrVisitTypeNotFound)
+		}
+		updates["visit_type_id"] = vt.ID
+		updates["care_setting"] = vt.CareSetting
+	}
+	if req.DepartmentID != nil {
+		updates["department_id"] = *req.DepartmentID
+	}
+	if req.PaymentType != nil {
+		updates["payment_type"] = *req.PaymentType
+	}
+
+	var existing models.Visit
+	if len(updates) == 0 {
+		if err := r.db.WithContext(ctx).Where("id = ? AND voided = false", id).First(&existing).Error; err != nil {
+			return models.Visit{}, ErrVisitNotFound
+		}
+		return existing, nil
+	}
+
+	result := r.db.WithContext(ctx).Model(&models.Visit{}).
+		Where("id = ? AND voided = false", id).
+		Updates(updates)
+	if result.Error != nil {
+		return models.Visit{}, fmt.Errorf("visits: update visit: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return models.Visit{}, ErrVisitNotFound
+	}
+	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&existing).Error; err != nil {
+		return models.Visit{}, fmt.Errorf("visits: update visit: refetch: %w", err)
+	}
+	return existing, nil
+}
+
+// UpdateEncounter applies only the fields req sets, then re-fetches the row.
+func (r *Repo) UpdateEncounter(ctx context.Context, id int64, req models.UpdateEncounterRequest) (models.Encounter, error) {
+	updates := map[string]any{}
+	if req.EncounterTypeID != nil {
+		updates["encounter_type_id"] = *req.EncounterTypeID
+	}
+	if req.DepartmentID != nil {
+		updates["department_id"] = *req.DepartmentID
+	}
+	if req.StationID != nil {
+		updates["station_id"] = *req.StationID
+	}
+	if req.ChiefComplaint != nil {
+		updates["chief_complaint"] = *req.ChiefComplaint
+	}
+	if req.Summary != nil {
+		updates["summary"] = *req.Summary
+	}
+
+	var existing models.Encounter
+	if len(updates) == 0 {
+		if err := r.db.WithContext(ctx).Where("id = ? AND voided = false", id).First(&existing).Error; err != nil {
+			return models.Encounter{}, ErrEncounterNotFound
+		}
+		return existing, nil
+	}
+
+	result := r.db.WithContext(ctx).Model(&models.Encounter{}).
+		Where("id = ? AND voided = false", id).
+		Updates(updates)
+	if result.Error != nil {
+		return models.Encounter{}, fmt.Errorf("visits: update encounter: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return models.Encounter{}, ErrEncounterNotFound
+	}
+	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&existing).Error; err != nil {
+		return models.Encounter{}, fmt.Errorf("visits: update encounter: refetch: %w", err)
+	}
+	return existing, nil
+}

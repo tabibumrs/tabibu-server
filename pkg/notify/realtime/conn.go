@@ -40,13 +40,20 @@ func newConn(ws *websocket.Conn, personID, userID string, roleID int, superAdmin
 	return &Conn{ws: ws, personID: personID, userID: userID, roleID: roleID, superAdmin: superAdmin, privileges: privileges}
 }
 
-// hasPrivilege reports whether this connection may receive a broadcast
-// gated by priv — always true for a super admin or an empty (ungated) priv.
-func (c *Conn) hasPrivilege(priv string) bool {
-	if priv == "" || c.superAdmin {
+// hasPrivileges reports whether this connection may receive a broadcast
+// gated by privs — AND semantics, the connection must hold every one (same
+// convention as the extension module's required_privileges, design.md §20).
+// Always true for a super admin or an empty (ungated) privs.
+func (c *Conn) hasPrivileges(privs []string) bool {
+	if c.superAdmin {
 		return true
 	}
-	return slices.Contains(c.privileges, priv)
+	for _, p := range privs {
+		if p != "" && !slices.Contains(c.privileges, p) {
+			return false
+		}
+	}
+	return true
 }
 
 // send writes one envelope frame. Safe for concurrent use.

@@ -3,7 +3,6 @@ package rbac
 import (
 	"context"
 	"fmt"
-	"slices"
 )
 
 // PrivilegeViewRestricted lets a role see every restricted record platform-wide
@@ -14,7 +13,8 @@ const PrivilegeViewRestricted = "acl:view_restricted"
 // Store is the minimal persistence contract Checker needs. modules/admin's
 // repo implements this structurally — rbac never imports modules/admin.
 type Store interface {
-	GetRolePrivileges(ctx context.Context, roleID int) ([]string, error)
+	HasRolePrivilege(ctx context.Context, roleID int, priv string) (bool, error)
+	ListRolePrivileges(ctx context.Context, roleID int) ([]string, error)
 	IsResourceRestricted(ctx context.Context, table, id string) (bool, error)
 	HasResourceGrant(ctx context.Context, table, id, userID string) (bool, error)
 }
@@ -27,16 +27,12 @@ type Checker struct{ store Store }
 func New(store Store) *Checker { return &Checker{store: store} }
 
 func (c *Checker) HasPrivilege(ctx context.Context, roleID int, privilege string) (bool, error) {
-	privs, err := c.store.GetRolePrivileges(ctx, roleID)
-	if err != nil {
-		return false, fmt.Errorf("rbac: has privilege: %w", err)
-	}
-	return slices.Contains(privs, privilege), nil
+	return c.store.HasRolePrivilege(ctx, roleID, privilege)
 }
 
 // ListPrivileges returns all privilege strings granted to a role.
 func (c *Checker) ListPrivileges(ctx context.Context, roleID int) ([]string, error) {
-	privs, err := c.store.GetRolePrivileges(ctx, roleID)
+	privs, err := c.store.ListRolePrivileges(ctx, roleID)
 	if err != nil {
 		return nil, fmt.Errorf("rbac: list privileges: %w", err)
 	}

@@ -3,13 +3,13 @@ package privileges
 import pkg "github.com/tabibumrs/tabibu-server/pkg/privileges"
 
 const (
-	Read  = "patients:read"
-	Write = "patients:write"
+	ViewPatients   = "patients:read"
+	ManagePatients = "patients:write"
 )
 
 func init() {
 	pkg.Register(
-		pkg.Info{Privilege: Read, Description: "Read patient records and demographics", Module: "patients"},
-		pkg.Info{Privilege: Write, Description: "Register new patients and update patient records", Module: "patients"},
+		pkg.Info{Privilege: ViewPatients, Description: "Read patient records and demographics", Module: "patients"},
+		pkg.Info{Privilege: ManagePatients, Description: "Register new patients and update patient records", Module: "patients"},
 	)
 }

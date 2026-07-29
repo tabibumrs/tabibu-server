@@ -38,7 +38,7 @@ func (h *Handler) GetExtension(c *pine.Ctx) error {
 	if err != nil {
 		return h.Error(c, apierr.CodeExtensionNotFound)
 	}
-	return c.JSON(ext)
+	return c.JSON(listquery.NewData(ext))
 }
 
 type installExtensionRequest struct {

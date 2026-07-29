@@ -57,7 +57,7 @@ func (h *Handler) Login(c *pine.Ctx) error {
 	// an empty list — bypass is signalled by is_super_admin, not enumerated.
 	privileges := []string{}
 	if !isSuperAdmin {
-		fetched, err := h.repo.GetRolePrivileges(c.Context(), user.RoleID)
+		fetched, err := h.repo.ListRolePrivileges(c.Context(), user.RoleID)
 		if err != nil {
 			return h.Error(c, apierr.CodeInternal, err)
 		}
@@ -65,7 +65,7 @@ func (h *Handler) Login(c *pine.Ctx) error {
 			privileges = fetched
 		}
 	}
-	user.PasswordHash = "" // don't return the hash to the client
+	user.Redact() // never return the password hash or lockout state to the client
 	// token is included in the response body so cross-origin clients (e.g.
 	// app.tabibu.org calling nairobihospital.com) can store and send it via
 	// Authorization: Bearer instead of relying on the HttpOnly cookie, which
@@ -106,7 +106,7 @@ func (h *Handler) Account(c *pine.Ctx) error {
 	isSuperAdmin := h.superAdminEmail != "" && strings.EqualFold(*person.Email, h.superAdminEmail)
 	rolePrivileges := []string{}
 	if !isSuperAdmin {
-		fetched, err := h.repo.GetRolePrivileges(c.Context(), user.RoleID)
+		fetched, err := h.repo.ListRolePrivileges(c.Context(), user.RoleID)
 		if err != nil {
 			return h.Error(c, apierr.CodeInternal, err)
 		}
@@ -114,7 +114,7 @@ func (h *Handler) Account(c *pine.Ctx) error {
 			rolePrivileges = fetched
 		}
 	}
-	user.PasswordHash = ""
+	user.Redact()
 	return c.JSON(map[string]any{
 		"user":           user,
 		"person":         person,

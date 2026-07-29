@@ -7,8 +7,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/tabibumrs/tabibu-server/cli"
 	"github.com/spf13/cobra"
+	"github.com/tabibumrs/tabibu-server/cli"
 )
 
 func usersCmd() *cobra.Command {
@@ -20,7 +20,6 @@ func usersCmd() *cobra.Command {
 		usersCreateCmd(),
 		usersListCmd(),
 		usersGetCmd(),
-		usersGetByEmailCmd(),
 		usersResetPasswordCmd(),
 		usersUnlockCmd(),
 		usersActivateCmd(),
@@ -240,30 +239,6 @@ UUID, --username, or --email. --username wins if more than one is given.`,
 		},
 	}
 	addUserLookupFlags(c, &username, &email)
-	return c
-}
-
-func usersGetByEmailCmd() *cobra.Command {
-	var email string
-	c := &cobra.Command{
-		Use:   "get-by-email",
-		Short: "Get a user by email address",
-		Long:  `Get a single user by their linked person's email address (exact match).`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := cli.ResolveRemoteClient(cmd)
-			if err != nil {
-				return err
-			}
-			resp, err := client.Do(http.MethodGet, "/admin/users/by-email/"+email, nil, cmd.Context())
-			if err != nil {
-				return fmt.Errorf("users get-by-email: %w", err)
-			}
-			defer resp.Body.Close()
-			return cli.PrintJSON(cmd, resp)
-		},
-	}
-	c.Flags().StringVar(&email, "email", "", "email address to look up")
-	_ = c.MarkFlagRequired("email")
 	return c
 }
 

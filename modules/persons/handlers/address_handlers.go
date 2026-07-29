@@ -94,6 +94,60 @@ func (h *Handler) CreateAddress(c *pine.Ctx) error {
 	return c.Status(http.StatusCreated).JSON(created)
 }
 
+type updateAddressRequest struct {
+	Preferred    *bool    `json:"preferred"`
+	AddressLine1 *string  `json:"address_line_1"`
+	AddressLine2 *string  `json:"address_line_2"`
+	Village      *string  `json:"village"`
+	SubLocation  *string  `json:"sub_location"`
+	Location     *string  `json:"location"`
+	Ward         *string  `json:"ward"`
+	SubCounty    *string  `json:"sub_county"`
+	County       *string  `json:"county"`
+	City         *string  `json:"city"`
+	PostalCode   *string  `json:"postal_code"`
+	Country      *string  `json:"country"`
+	Latitude     *float64 `json:"latitude"`
+	Longitude    *float64 `json:"longitude"`
+}
+
+// UpdateAddress handles PUT /persons/:id/address/:addressId.
+func (h *Handler) UpdateAddress(c *pine.Ctx) error {
+	addressID, err := strconv.ParseInt(c.Params("addressId"), 10, 64)
+	if err != nil {
+		return h.Error(c, apierr.CodeIDRequired)
+	}
+
+	req := new(updateAddressRequest)
+	if err := c.BindJSON(req); err != nil {
+		return h.Error(c, apierr.CodeInvalidRequestBody)
+	}
+
+	addr, err := h.repo.UpdateAddress(c.Context(), addressID, models.UpdateAddressRequest{
+		Preferred:    req.Preferred,
+		AddressLine1: req.AddressLine1,
+		AddressLine2: req.AddressLine2,
+		Village:      req.Village,
+		SubLocation:  req.SubLocation,
+		Location:     req.Location,
+		Ward:         req.Ward,
+		SubCounty:    req.SubCounty,
+		County:       req.County,
+		City:         req.City,
+		PostalCode:   req.PostalCode,
+		Country:      req.Country,
+		Latitude:     req.Latitude,
+		Longitude:    req.Longitude,
+	})
+	if err != nil {
+		if errors.Is(err, repo.ErrAddressNotFound) {
+			return h.Error(c, apierr.CodeAddressNotFound)
+		}
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+	return c.JSON(listquery.NewData(addr))
+}
+
 func (h *Handler) ListAddresses(c *pine.Ctx) error {
 	id := c.Params("id")
 	if id == "" {

@@ -56,17 +56,29 @@ note at the end of §2.
 Registration is split into **distinct routes per field-grouping** — never one consolidated
 payload — so the UI can save each section of the registration form independently.
 
+**Prefetch before rendering the form:** `GET /persons/attribute-types` (`persons:read`) returns
+the current catalog of capturable person attributes — `{id, name, description, datatype,
+sort_weight, retired}` each, ordered by `sort_weight` by default (that field exists
+specifically so a hospital can control the on-screen order of these fields). Build the
+attribute-capture section of the registration form dynamically from this response instead of
+hardcoding field names — a hospital can add its own attribute (e.g. `religion`, `blood_type`)
+via `POST /persons/attribute-types` (`persons:write`, body `{name*, description, datatype,
+sort_weight}` — `datatype` is one of `text`, `numeric`, `boolean`, `date`, `datetime`, `coded`,
+defaulting to `text`) or the `tabibu persons attribute-types create` CLI command, and it's
+immediately usable via `POST /persons/:id/attributes` below with zero backend changes. Retired
+types are excluded unless `?include_retired=true` is passed.
+
 | Route | Privilege | Body | Notes |
 |---|---|---|---|
 | `POST /persons` | `persons:write` | `{sex*, given_name*, middle_name, family_name*, salutation, birthdate ("YYYY-MM-DD"), primary_phone, alt_phone, email}` | Core demographics. Already existed before this feature. |
 | `POST /patients` | `patients:write` | `{given_name*, family_name*, sex*, salutation, birthdate, birthdate_estimated, blood_group, allergy_status, primary_phone, alt_phone, email}` | Creates the linked `Person` + `Patient` row together (one call, existing behaviour) — use this instead of `POST /persons` when the person being registered *is* a patient. |
 | `POST /persons/:id/address` | `persons:write` | `{preferred, address_line_1, address_line_2, village, sub_location, location, ward, sub_county, county, city, postal_code, country, latitude, longitude}` | Home address — all fields optional per the journey doc. |
 | `POST /persons/:id/next-of-kin` | `persons:write` | `{given_name*, family_name*, phone*, is_emergency_contact}` | One call creates **both** the kin's own `Person` row and a `Relationship` linking them — the frontend never orchestrates two calls for this. |
-| `POST /persons/:id/attributes` | `persons:write` | `{attribute_type*, value*}` | Generic EAV route, not language-specific — for preferred language, send `{"attribute_type": "preferred_language", "value": "sw"}`. Reusable for any future attribute type with zero new code. |
+| `POST /persons/:id/attributes` | `persons:write` | `{attribute_type*, value*}` | Generic EAV route, not language-specific — for preferred language, send `{"attribute_type": "preferred_language", "value": "sw"}`. `attribute_type` must be a name from `GET /persons/attribute-types` (seeded today: `preferred_language`, `occupation`, `marital_status`) — reusable for any future attribute type with zero new code. |
 | `POST /patients/:id/identifiers` | `patients:write` | `{identifier_type*, identifier*, preferred}` | `identifier_type` must be one of `"National ID"`, `"Passport"`, `"Birth Certificate"` (seeded types). |
 
-Read counterparts: `GET /persons/:id/address`, `GET /persons/:id/attributes`,
-`GET /patients/:id/identifiers` — all `*:read`.
+Read counterparts: `GET /persons/attribute-types`, `GET /persons/:id/address`,
+`GET /persons/:id/attributes`, `GET /patients/:id/identifiers` — all `*:read`.
 
 Delete routes (soft delete — see the Conventions note above), all `*:write`:
 `DELETE /persons/:id`, `DELETE /persons/:id/address/:addressId`,

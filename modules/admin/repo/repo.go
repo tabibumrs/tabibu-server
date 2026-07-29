@@ -5,6 +5,7 @@ import (
 
 	"github.com/tabibumrs/tabibu-server/db"
 	"github.com/tabibumrs/tabibu-server/modules/admin/models"
+	personspkg "github.com/tabibumrs/tabibu-server/modules/persons"
 	personModels "github.com/tabibumrs/tabibu-server/modules/persons/models"
 	"github.com/tabibumrs/tabibu-server/pkg/auth"
 	"github.com/tabibumrs/tabibu-server/pkg/listquery"
@@ -26,15 +27,29 @@ type Repository interface {
 	ResetPassword(ctx context.Context, userID, currentPassword, newPassword string, bypass bool) error
 	SetUserActive(ctx context.Context, userID string, active bool) error
 	ResetLoginFailures(ctx context.Context, userID string) error
+	UpdateUser(ctx context.Context, id string, req UpdateUserRequest) (models.User, personModels.Person, error)
+	RetireUser(ctx context.Context, id, retiredBy, reason string) error
+	UsernameExists(ctx context.Context, username, excludeUserID string) (bool, error)
+	EmailExists(ctx context.Context, email, excludeUserID string) (bool, error)
 
 	CreateRole(ctx context.Context, name, group, description string) (models.Role, error)
 	ListRoles(ctx context.Context, p listquery.Params) (listquery.Page[models.Role], error)
 	GetRole(ctx context.Context, id int) (models.Role, error)
+	UpdateRole(ctx context.Context, id int, req UpdateRoleRequest) (models.Role, error)
+	RetireRole(ctx context.Context, id int, retiredBy, reason string) error
+	RoleNameExists(ctx context.Context, name string, excludeRoleID int) (bool, error)
 
-	GetRolePrivileges(ctx context.Context, roleID int) ([]string, error)
+	HasRolePrivilege(ctx context.Context, roleID int, priv string) (bool, error)
+	ListRolePrivileges(ctx context.Context, roleID int) ([]string, error)
 	ListAllPrivileges(ctx context.Context) ([]string, error)
 	GrantPrivileges(ctx context.Context, roleID int, privileges []string) error
 	RevokePrivileges(ctx context.Context, roleID int, privileges []string) error
+
+	ListDepartments(ctx context.Context, filters ListDepartmentsFilters, p listquery.Params) (listquery.Page[models.Department], error)
+	GetDepartment(ctx context.Context, id int64) (models.Department, error)
+	CreateDepartment(ctx context.Context, claims auth.Claims, req CreateDepartmentRequest) (models.Department, error)
+	UpdateDepartment(ctx context.Context, id int64, req UpdateDepartmentRequest) (models.Department, error)
+	RetireDepartment(ctx context.Context, id int64) error
 
 	IsResourceRestricted(ctx context.Context, table, id string) (bool, error)
 	HasResourceGrant(ctx context.Context, table, id, userID string) (bool, error)
@@ -47,9 +62,10 @@ type Repository interface {
 var _ Repository = (*Repo)(nil)
 
 type Repo struct {
-	db *gorm.DB
+	db      *gorm.DB
+	persons personspkg.Service
 }
 
-func New(d *db.DB) *Repo {
-	return &Repo{db: d.ORM}
+func New(d *db.DB, persons personspkg.Service) *Repo {
+	return &Repo{db: d.ORM, persons: persons}
 }

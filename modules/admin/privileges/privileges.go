@@ -7,8 +7,10 @@ const (
 	ViewUsers            = "admin:users:view"
 	ManageRoles          = "admin:roles:manage"
 	ViewRoles            = "admin:roles:view"
+	ManageDepartments    = "admin:departments:manage"
 	ManageResourceAccess = "admin:resources:manage"
 	ViewLogs             = "admin:logs:view"
+	ViewAuditLogs        = "admin:audit:view"
 )
 
 func init() {
@@ -17,7 +19,9 @@ func init() {
 		pkg.Info{Privilege: ViewUsers, Description: "List and retrieve user records", Module: "admin"},
 		pkg.Info{Privilege: ManageRoles, Description: "Create roles and manage privilege assignments", Module: "admin"},
 		pkg.Info{Privilege: ViewRoles, Description: "List and retrieve roles and their privileges", Module: "admin"},
+		pkg.Info{Privilege: ManageDepartments, Description: "Create, update, and retire departments", Module: "admin"},
 		pkg.Info{Privilege: ManageResourceAccess, Description: "Restrict records and manage per-record access grants", Module: "admin"},
 		pkg.Info{Privilege: ViewLogs, Description: "Stream the server's own log files over WebSocket", Module: "admin"},
+		pkg.Info{Privilege: ViewAuditLogs, Description: "Receive realtime audit-log broadcasts", Module: "admin"},
 	)
 }

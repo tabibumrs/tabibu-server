@@ -31,7 +31,37 @@ type Visit struct {
 func (Visit) TableName() string { return "visits" }
 
 var VisitSortOptions = []listquery.SortOption{
-	{Field: "date_started", Label: "Visit start date"},
+	{Field: "date_started", Type: listquery.FieldTypeDate, Label: "Visit start date"},
+}
+
+// ListVisitsFilters is ListVisits' filter set — kept next to the sibling
+// ListVisitsFilterOptions declaration so a new Where(...) clause in
+// repo.listVisitsQuery has an obvious local reminder to update it too.
+// PatientID alone covers "list visits for a patient"; PatientQuery/
+// PatientIdentifier(Type) are resolved via patients.Service.FindPatientIDs
+// rather than a raw join from this module.
+type ListVisitsFilters struct {
+	PatientID             string
+	PatientQuery          string
+	PatientIdentifier     string
+	PatientIdentifierType string
+	VisitTypeID           int
+	VisitTypeName         string
+	DepartmentID          int64
+	Status                enums.VisitStatus
+	CareSetting           enums.CareSetting
+}
+
+var ListVisitsFilterOptions = []listquery.FilterOption{
+	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Exact patient id"},
+	{Field: "patient_query", Type: listquery.FieldTypeString, Label: "Search by patient name or phone"},
+	{Field: "patient_identifier", Type: listquery.FieldTypeString, Label: "Search by patient identifier number"},
+	{Field: "patient_identifier_type", Type: listquery.FieldTypeString, Label: "Filter patient_identifier search by type (e.g. National ID, Passport, Birth Certificate)"},
+	{Field: "visit_type_id", Type: listquery.FieldTypeInt, Label: "Filter by visit type id"},
+	{Field: "visit_type", Type: listquery.FieldTypeString, Label: "Filter by visit type name (e.g. Outpatient) — prefer visit_type_id when the id is already known"},
+	{Field: "department_id", Type: listquery.FieldTypeInt, Label: "Filter by department id"},
+	{Field: "status", Type: listquery.FieldTypeEnum, EnumName: "visit_status", Label: "Filter by visit status"},
+	{Field: "care_setting", Type: listquery.FieldTypeEnum, EnumName: "care_setting", Label: "Filter by care setting"},
 }
 
 // CreateVisitRequest accepts payment_type as an optional field noting which
@@ -45,19 +75,61 @@ type CreateVisitRequest struct {
 }
 
 type CreateEncounterRequest struct {
-	EncounterTypeID int    `json:"encounter_type_id,omitempty"` // optional; defaults to the seeded "Triage" type
-	DepartmentID    *int64 `json:"department_id,omitempty"`
-	StationID       *int64 `json:"station_id,omitempty"`
+	EncounterTypeID int     `json:"encounter_type_id,omitempty"` // optional; defaults to the seeded "Triage" type
+	DepartmentID    *int64  `json:"department_id,omitempty"`
+	StationID       *int64  `json:"station_id,omitempty"`
+	ChiefComplaint  *string `json:"chief_complaint,omitempty"`
+	Summary         *string `json:"summary,omitempty"`
+}
+
+// UpdateVisitRequest carries a partial update — nil fields are left
+// unchanged. If VisitTypeID changes, CareSetting is re-derived from the
+// newly-resolved visit type, same as CreateVisit does at creation time —
+// a visit re-typed from Outpatient to Inpatient shouldn't keep its old
+// care_setting.
+type UpdateVisitRequest struct {
+	VisitTypeID  *int
+	DepartmentID *int64
+	PaymentType  *enums.PaymentType
+}
+
+// UpdateEncounterRequest carries a partial update — nil fields are left
+// unchanged.
+type UpdateEncounterRequest struct {
+	EncounterTypeID *int
+	DepartmentID    *int64
+	StationID       *int64
+	ChiefComplaint  *string
+	Summary         *string
 }
 
 type VisitType struct {
-	ID          int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	Name        string  `json:"name" gorm:"column:name"`
-	Description *string `json:"description,omitempty" gorm:"column:description"`
-	Retired     bool    `json:"retired" gorm:"column:retired"`
+	ID          int               `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Name        string            `json:"name" gorm:"column:name"`
+	Description *string           `json:"description,omitempty" gorm:"column:description"`
+	CareSetting enums.CareSetting `json:"care_setting" gorm:"column:care_setting"`
+	Retired     bool              `json:"retired" gorm:"column:retired"`
 }
 
 func (VisitType) TableName() string { return "visit_types" }
+
+// ListVisitTypesFilters mirrors modules/concepts' ListConceptClassesFilters —
+// VisitType has the identical id/name/description/retired shape as
+// ConceptClass, the closest existing precedent for a small retired-flag
+// lookup table.
+type ListVisitTypesFilters struct {
+	Query          string
+	IncludeRetired bool
+}
+
+var ListVisitTypesSortOptions = []listquery.SortOption{
+	{Field: "name", Type: listquery.FieldTypeString, Label: "Visit type name"},
+}
+
+var ListVisitTypesFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by name or description"},
+	{Field: "include_retired", Type: listquery.FieldTypeBool, Label: "Include retired visit types (excluded by default)"},
+}
 
 type Encounter struct {
 	ID                int64                 `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
@@ -89,6 +161,29 @@ type EncounterType struct {
 }
 
 func (EncounterType) TableName() string { return "encounter_types" }
+
+// ListEncounterTypesFilters mirrors ListVisitTypesFilters — EncounterType
+// has the identical id/name/description/retired shape.
+type ListEncounterTypesFilters struct {
+	Query          string
+	IncludeRetired bool
+}
+
+var ListEncounterTypesSortOptions = []listquery.SortOption{
+	{Field: "name", Type: listquery.FieldTypeString, Label: "Encounter type name"},
+}
+
+var ListEncounterTypesFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by name or description"},
+	{Field: "include_retired", Type: listquery.FieldTypeBool, Label: "Include retired encounter types (excluded by default)"},
+}
+
+// UpdateEncounterTypeRequest carries a partial update — nil fields are left
+// unchanged.
+type UpdateEncounterTypeRequest struct {
+	Name        *string
+	Description *string
+}
 
 type EncounterRole struct {
 	ID      int    `json:"id" gorm:"primaryKey;column:id;autoIncrement"`

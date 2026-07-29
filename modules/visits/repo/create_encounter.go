@@ -34,6 +34,8 @@ func (r *Repo) CreateEncounter(ctx context.Context, claims auth.Claims, visitID 
 		DepartmentID:    req.DepartmentID,
 		StationID:       req.StationID,
 		Status:          enums.EncounterStatusOpen,
+		ChiefComplaint:  req.ChiefComplaint,
+		Summary:         req.Summary,
 		CreatedBy:       &claims.UserID,
 	}
 	if err := r.db.WithContext(ctx).Create(&enc).Error; err != nil {

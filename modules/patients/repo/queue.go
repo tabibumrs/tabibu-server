@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/tabibumrs/tabibu-server/modules/patients/models"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
 	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 	"gorm.io/gorm"
 )
@@ -13,21 +14,60 @@ var patientQueueSortColumns = map[string]string{
 	"created_at": "created_at",
 }
 
-// CreateQueueEntry handles journey §1d "Service Pre-Registration" — Priority
-// is deliberately not settable here (stays at its DB default, not_urgent);
-// triage-priority assignment (§2c) is a separate, later feature.
-// patient_queues has no audit columns.
-func (r *Repo) CreateQueueEntry(ctx context.Context, patientID string, visitID int64, service string, departmentID *int64) (models.PatientQueue, error) {
+// CreateQueueEntry handles journey §1d "Service Pre-Registration" — the
+// caller may set the initial priority (defaults to not_urgent in the
+// handler when omitted); full triage-priority *re*-assignment later in the
+// visit (§2c) is still a separate, later feature. patient_queues has no
+// audit columns.
+func (r *Repo) CreateQueueEntry(ctx context.Context, patientID string, visitID int64, service string, departmentID *int64, priority enums.TriagePriority) (models.PatientQueue, error) {
 	q := models.PatientQueue{
 		VisitID:      visitID,
 		DepartmentID: departmentID,
 		PatientID:    patientID,
 		Service:      service,
+		Priority:     priority,
 	}
 	if err := r.db.WithContext(ctx).Create(&q).Error; err != nil {
 		return models.PatientQueue{}, fmt.Errorf("patients: create queue entry: %w", err)
 	}
 	return q, nil
+}
+
+// UpdateQueueEntry applies only the fields req sets, then re-fetches the
+// row. Covers journey §2c's deferred triage-priority re-assignment.
+func (r *Repo) UpdateQueueEntry(ctx context.Context, id int64, req models.UpdateQueueEntryRequest) (models.PatientQueue, error) {
+	updates := map[string]any{}
+	if req.Service != nil {
+		updates["service"] = *req.Service
+	}
+	if req.DepartmentID != nil {
+		updates["department_id"] = *req.DepartmentID
+	}
+	if req.Priority != nil {
+		updates["priority"] = *req.Priority
+	}
+
+	var existing models.PatientQueue
+	if len(updates) == 0 {
+		if err := r.db.WithContext(ctx).Where("id = ?", id).First(&existing).Error; err != nil {
+			return models.PatientQueue{}, ErrQueueEntryNotFound
+		}
+		return existing, nil
+	}
+
+	result := r.db.WithContext(ctx).Model(&models.PatientQueue{}).
+		Where("id = ?", id).
+		Updates(updates)
+	if result.Error != nil {
+		return models.PatientQueue{}, fmt.Errorf("patients: update queue entry: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return models.PatientQueue{}, ErrQueueEntryNotFound
+	}
+	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&existing).Error; err != nil {
+		return models.PatientQueue{}, fmt.Errorf("patients: update queue entry: refetch: %w", err)
+	}
+	return existing, nil
 }
 
 // ListQueueEntriesForPatient — patient_queues has no voided/retired column

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/tabibumrs/tabibu-server/modules/admin/models"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -32,9 +33,23 @@ func (r *Repo) HasResourceGrant(ctx context.Context, table, id, userID string) (
 	return count > 0, nil
 }
 
+// RestrictResource also grants restrictedBy access to the row it just
+// restricted — otherwise the person restricting a record would immediately
+// lock themselves out of it, since CanAccessResource requires an explicit
+// grant once a row is restricted. Both writes happen in one transaction so
+// a restrict never succeeds without its own safety-net grant.
 func (r *Repo) RestrictResource(ctx context.Context, table, id, restrictedBy string) error {
-	row := models.RestrictedResource{ResourceTable: table, ResourceID: id, RestrictedBy: restrictedBy}
-	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		restriction := models.RestrictedResource{ResourceTable: table, ResourceID: id, RestrictedBy: restrictedBy}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&restriction).Error; err != nil {
+			return err
+		}
+		grant := models.ResourceAccessGrant{ResourceTable: table, ResourceID: id, UserID: restrictedBy, GrantedBy: restrictedBy}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&grant).Error; err != nil {
+			return err
+		}
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("admin: restrict resource: %w", err)
 	}

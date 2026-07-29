@@ -18,6 +18,7 @@ import (
 	clipatients "github.com/tabibumrs/tabibu-server/cli/patients"
 	clipersons "github.com/tabibumrs/tabibu-server/cli/persons"
 	cliserver "github.com/tabibumrs/tabibu-server/cli/server"
+	clivisits "github.com/tabibumrs/tabibu-server/cli/visits"
 	"github.com/tabibumrs/tabibu-server/config"
 )
 
@@ -77,6 +78,7 @@ printing it (falls back to stdout if the extension isn't .json).`,
 		clidb.Cmd(cfgPtr),
 		clipersons.Cmd(),
 		clipatients.Cmd(),
+		clivisits.Cmd(),
 		cliextension.Cmd(cfgPtr),
 		cliconcepts.Cmd(cfgPtr),
 	)

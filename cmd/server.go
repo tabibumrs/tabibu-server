@@ -154,9 +154,18 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		APIKeys:         &cfg.APIKeys,
 	}
 
-	adminModule := admin.New(deps, admin.Config{LogLocation: cfg.Server.LogLocation})
+	// personsModule is constructed before adminModule (design.md §4's
+	// Deps-struct convention — admin.Deps{Persons: personsModule.Service()}
+	// below forwards self-service person-field edits from
+	// modules/admin/repo/users.go's UpdateUser). deps.Auth.RBAC doesn't exist
+	// yet at this point, so personsModule.auth.RBAC starts nil — backfilled
+	// via personsModule.SetRBAC once adminModule (which bootstraps RBAC) is
+	// built, same pattern as adminModule.SetRBAC just below.
+	personsModule := persons.New(deps)
+	adminModule := admin.New(deps, admin.Config{LogLocation: cfg.Server.LogLocation}, admin.Deps{Persons: personsModule.Service()})
 	deps.Auth.RBAC = rbac.New(adminModule)
 	adminModule.SetRBAC(deps.Auth.RBAC)
+	personsModule.SetRBAC(deps.Auth.RBAC)
 
 	// Hub is the realtime WebSocket connection registry (design.md §15) — the
 	// piece Pine itself doesn't provide. Needs deps.Auth.RBAC (just set above)
@@ -170,7 +179,18 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	hub := realtime.NewHub(deps.Auth.RBAC)
 	deps.Realtime = hub
 
-	patientsModule := patients.New(deps)
+	// concepts/visits/clinical are constructed as named locals, in dependency
+	// order, rather than inline in the mods slice below — clinical needs
+	// concepts.Service and visits.Service, and visits needs patients.Service
+	// (design.md §4's per-module Deps-struct cross-module wiring convention).
+	conceptsModule := concepts.New(deps, concepts.Config{
+		BaseURL:        cfg.Concepts.BaseURL,
+		HospitalID:     cfg.Concepts.HospitalID,
+		ConfigFilePath: cfg.ConfigFilePath,
+	})
+	patientsModule := patients.New(deps, patients.Deps{Persons: personsModule.Service()})
+	visitsModule := visits.New(deps, visits.Deps{Patients: patientsModule.Service()})
+	clinicalModule := clinical.New(deps, clinical.Deps{Concepts: conceptsModule.Service(), Visits: visitsModule.Service()})
 
 	extRuntime := pkgextension.New(pkgextension.Deps{
 		Repo:       extensionrepo.New(deps.DB),
@@ -257,18 +277,6 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		return c.JSON(map[string]string{"status": "restarting"})
 	})
 
-	// concepts/visits/clinical are constructed as named locals, in dependency
-	// order, rather than inline in the mods slice below — clinical needs
-	// concepts.Service and visits.Service, and visits needs patients.Service
-	// (design.md §4's per-module Deps-struct cross-module wiring convention).
-	conceptsModule := concepts.New(deps, concepts.Config{
-		BaseURL:        cfg.Concepts.BaseURL,
-		HospitalID:     cfg.Concepts.HospitalID,
-		ConfigFilePath: cfg.ConfigFilePath,
-	})
-	visitsModule := visits.New(deps, visits.Deps{Patients: patientsModule.Service()})
-	clinicalModule := clinical.New(deps, clinical.Deps{Concepts: conceptsModule.Service(), Visits: visitsModule.Service()})
-
 	mods := []module.Module{
 		adminModule,
 		patientsModule,
@@ -278,7 +286,7 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		forms.New(deps),
 		inventory.New(deps),
 		orders.New(deps),
-		persons.New(deps),
+		personsModule,
 		visitsModule,
 		notifications.New(deps, hub, notifications.Config{
 			EscalationThreshold: cfg.Notifications.EscalationThreshold,
@@ -308,9 +316,9 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	go func() { _ = extRuntime.StartAll(ctx) }()
 
 	// Subscribe the realtime hub to every topic registered via
-	// realtime.RegisterBroadcastTopic — done after the mods loop above so
+	// realtime.RegisterBroadcastTopics — done after the mods loop above so
 	// every module has already had the chance to register during its own
-	// construction (design.md §15 item 2). Never fails server startup: a
+	// construction (design.md §22). Never fails server startup: a
 	// broker that isn't reachable yet only degrades realtime broadcast, it
 	// doesn't block the server from serving everything else (see Hub.Subscribe).
 	hub.Subscribe(ctx, messageBroker)

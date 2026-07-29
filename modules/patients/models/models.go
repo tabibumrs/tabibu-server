@@ -26,18 +26,49 @@ func (Patient) TableName() string { return "patients" }
 // ListFilters is ListPatients' filter set — kept next to the sibling
 // ListSortOptions/ListFilterOptions declarations below so a new Where(...)
 // clause in repo.ListPatients has an obvious local reminder to update them too.
+//
+// VisitTypeID/DepartmentID/VisitStatus/CareSetting mirror
+// visits.ListVisitsFilters' own visit-side fields exactly (same field
+// names/enum types) — a frontend that already fetched GET /visits/types
+// and GET /enums on startup can pass the same ids/enum values here to turn
+// this into "all in-patients", "all outpatients in department X", etc.,
+// with zero extra backend surface. Resolved via a plain subquery against
+// the visits table (this file already does the same thing against persons/
+// patient_identifiers for Query/Identifier above) — patients/repo imports
+// only visits/models for the table shape, never visits/repo or
+// visits.Service, so there's no cross-module write dependency and no
+// import cycle (visits/models itself doesn't import patients).
 type ListFilters struct {
 	Query      string
 	Identifier string
+	// IdentifierType optionally scopes Identifier to one
+	// patient_identifier_types.name (e.g. "National ID"), instead of
+	// matching across every type.
+	IdentifierType string
+	// IncludeVoided includes voided patient rows — excluded by default,
+	// same convention as every other List* filter's IncludeRetired flag
+	// (§21 of design.md).
+	IncludeVoided bool
+
+	VisitTypeID  int
+	DepartmentID int64
+	VisitStatus  enums.VisitStatus
+	CareSetting  enums.CareSetting
 }
 
 var ListSortOptions = []listquery.SortOption{
-	{Field: "created_at", Label: "Registration date"},
+	{Field: "created_at", Type: listquery.FieldTypeDate, Label: "Registration date"},
 }
 
 var ListFilterOptions = []listquery.FilterOption{
-	{Field: "query", Type: "string", Label: "Search by name or phone"},
-	{Field: "identifier", Type: "string", Label: "Search by National ID/Passport/Birth Certificate number"},
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by name or phone"},
+	{Field: "identifier", Type: listquery.FieldTypeString, Label: "Search by National ID/Passport/Birth Certificate number"},
+	{Field: "identifier_type", Type: listquery.FieldTypeString, Label: "Filter identifier search by type (e.g. National ID, Passport, Birth Certificate)"},
+	{Field: "include_voided", Type: listquery.FieldTypeBool, Label: "Include voided patients (excluded by default)"},
+	{Field: "visit_type_id", Type: listquery.FieldTypeInt, Label: "Only patients with a visit of this visit type id (e.g. Inpatient/Outpatient)"},
+	{Field: "department_id", Type: listquery.FieldTypeInt, Label: "Only patients with a visit in this department"},
+	{Field: "visit_status", Type: listquery.FieldTypeEnum, EnumName: "visit_status", Label: "Only patients with a visit in this status"},
+	{Field: "care_setting", Type: listquery.FieldTypeEnum, EnumName: "care_setting", Label: "Only patients with a visit in this care setting"},
 }
 
 type RegisterRequest struct {
@@ -55,6 +86,27 @@ type RegisterRequest struct {
 	Email              string            `json:"email"`
 }
 
+// UpdatePatientRequest carries a partial update — nil fields are left
+// unchanged. Covers both patient-owned fields (BloodGroup/AllergyStatus,
+// applied directly) and person-owned fields (forwarded to
+// persons.Service.UpdatePerson — patients doesn't touch the persons table
+// directly, same as admin's UpdateUser).
+type UpdatePatientRequest struct {
+	BloodGroup    *enums.BloodGroup
+	AllergyStatus *string
+
+	GivenName          *string
+	MiddleName         *string
+	FamilyName         *string
+	Salutation         *string
+	Sex                *enums.Sex
+	Birthdate          *string
+	BirthdateEstimated *bool
+	Phone              *string
+	AltPhone           *string
+	Email              *string
+}
+
 type PatientIdentifierType struct {
 	ID          int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
 	Name        string  `json:"name" gorm:"column:name"`
@@ -66,6 +118,24 @@ type PatientIdentifierType struct {
 }
 
 func (PatientIdentifierType) TableName() string { return "patient_identifier_types" }
+
+// ListIdentifierTypesFilters mirrors modules/visits' ListVisitTypesFilters —
+// PatientIdentifierType has the identical id/name/description/retired shape
+// as VisitType, the closest existing precedent for a small retired-flag
+// lookup table.
+type ListIdentifierTypesFilters struct {
+	Query          string
+	IncludeRetired bool
+}
+
+var ListIdentifierTypesSortOptions = []listquery.SortOption{
+	{Field: "name", Type: listquery.FieldTypeString, Label: "Identifier type name"},
+}
+
+var ListIdentifierTypesFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by name or description"},
+	{Field: "include_retired", Type: listquery.FieldTypeBool, Label: "Include retired identifier types (excluded by default)"},
+}
 
 type PatientIdentifier struct {
 	ID               int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
@@ -81,7 +151,24 @@ type PatientIdentifier struct {
 func (PatientIdentifier) TableName() string { return "patient_identifiers" }
 
 var PatientIdentifierSortOptions = []listquery.SortOption{
-	{Field: "id", Label: "Creation order"},
+	{Field: "id", Type: listquery.FieldTypeInt, Label: "Creation order"},
+}
+
+// CreateIdentifierRequest mirrors NextOfKinRequest's pattern (a proper
+// named struct, not loose positional params) — IdentifierType is resolved
+// by name against the patient_identifier_types catalog.
+type CreateIdentifierRequest struct {
+	IdentifierType string
+	Identifier     string
+	Preferred      bool
+}
+
+// UpdateIdentifierRequest is CreateIdentifierRequest's partial-update
+// counterpart — same fields, all optional; nil fields are left unchanged.
+type UpdateIdentifierRequest struct {
+	IdentifierType *string
+	Identifier     *string
+	Preferred      *bool
 }
 
 type PatientCondition struct {
@@ -120,7 +207,17 @@ type PatientQueue struct {
 func (PatientQueue) TableName() string { return "patient_queues" }
 
 var PatientQueueSortOptions = []listquery.SortOption{
-	{Field: "created_at", Label: "Queued at"},
+	{Field: "created_at", Type: listquery.FieldTypeDate, Label: "Queued at"},
+}
+
+// UpdateQueueEntryRequest carries a partial update — nil fields are left
+// unchanged. Covers journey §2c's deferred "triage-priority re-assignment"
+// case, plus department/service re-routing for the same reason a visit's
+// department can change after check-in.
+type UpdateQueueEntryRequest struct {
+	Service      *string
+	DepartmentID *int64
+	Priority     *enums.TriagePriority
 }
 
 type PatientDevice struct {

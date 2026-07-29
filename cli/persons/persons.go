@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/tabibumrs/tabibu-server/cli"
 	"github.com/spf13/cobra"
+	"github.com/tabibumrs/tabibu-server/cli"
 )
 
 // Cmd returns the `tabibu persons` subtree.
@@ -22,7 +22,7 @@ instead of persons create when the person being registered is a patient —
 it creates both rows together in one call. All commands here talk to a
 running server's HTTP API.`,
 	}
-	cmd.AddCommand(personsCreateCmd(), personsListCmd(), personsGetCmd())
+	cmd.AddCommand(personsCreateCmd(), personsListCmd(), personsGetCmd(), personsUpdateCmd(), attributeTypesCmd(), relationshipTypesCmd())
 	return cmd
 }
 
@@ -143,4 +143,60 @@ func personsGetCmd() *cobra.Command {
 			return cli.PrintJSON(cmd, resp)
 		},
 	}
+}
+
+func personsUpdateCmd() *cobra.Command {
+	var givenName, familyName, sex, salutation, email, phone string
+	c := &cobra.Command{
+		Use:   "update ID",
+		Short: "Update a person record",
+		Long: `Update a person record. Only the flags you pass are changed — omit a
+flag to leave that field as-is.
+
+Requires an API key.`,
+		Args: cobra.ExactArgs(1),
+		Example: `  tabibu persons update <uuid> --email jane.doe@example.com
+  tabibu persons update <uuid> --phone +254700000000`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := cli.ResolveRemoteClient(cmd)
+			if err != nil {
+				return err
+			}
+			if client.APIKey == "" {
+				return fmt.Errorf("persons update requires an API key — use --api-key or configure in ~/.tabibu-cli.toml")
+			}
+			body := map[string]any{}
+			if givenName != "" {
+				body["given_name"] = givenName
+			}
+			if familyName != "" {
+				body["family_name"] = familyName
+			}
+			if sex != "" {
+				body["sex"] = sex
+			}
+			if salutation != "" {
+				body["salutation"] = salutation
+			}
+			if email != "" {
+				body["email"] = email
+			}
+			if phone != "" {
+				body["primary_phone"] = phone
+			}
+			resp, err := client.Do(http.MethodPut, "/persons/"+args[0], body, cmd.Context())
+			if err != nil {
+				return fmt.Errorf("persons update: %w", err)
+			}
+			defer resp.Body.Close()
+			return cli.PrintJSON(cmd, resp)
+		},
+	}
+	c.Flags().StringVar(&givenName, "given-name", "", "given (first) name")
+	c.Flags().StringVar(&familyName, "family-name", "", "family (last) name")
+	c.Flags().StringVar(&sex, "sex", "", "sex (M / F / other)")
+	c.Flags().StringVar(&salutation, "salutation", "", "salutation e.g. Dr, Mr, Mrs")
+	c.Flags().StringVar(&email, "email", "", "email address")
+	c.Flags().StringVar(&phone, "phone", "", "primary phone number")
+	return c
 }

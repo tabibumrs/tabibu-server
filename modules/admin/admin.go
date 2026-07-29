@@ -8,8 +8,11 @@ import (
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	module "github.com/tabibumrs/tabibu-server/modules"
 	"github.com/tabibumrs/tabibu-server/modules/admin/handlers"
+	"github.com/tabibumrs/tabibu-server/modules/admin/messaging"
 	"github.com/tabibumrs/tabibu-server/modules/admin/privileges"
 	"github.com/tabibumrs/tabibu-server/modules/admin/repo"
+	"github.com/tabibumrs/tabibu-server/modules/persons"
+	"github.com/tabibumrs/tabibu-server/pkg/notify/realtime"
 )
 
 // loginRateLimitMax/Window are hardcoded Tabibu security policy, not
@@ -29,24 +32,61 @@ type Config struct {
 	LogLocation string
 }
 
+// Deps holds this module's cross-module Service dependencies (design.md §4).
+// persons.New must run before admin.New so Persons is available here —
+// cmd/server.go backfills persons.Module's own RBAC dependency afterward via
+// persons.Module.SetRBAC, breaking what would otherwise be a construction
+// cycle (see that method's doc comment).
+type Deps struct {
+	Persons persons.Service
+}
+
 type Module struct {
 	repo.Repository
+	messaging   *messaging.Manager
 	auth        module.AuthDeps
 	jwtSecret   string
 	tokenTTL    time.Duration
-	devMode     bool
 	logLocation string
 }
 
 var _ Service = (*Module)(nil)
 
-func New(deps module.Deps, cfg Config) *Module {
+func New(deps module.Deps, cfg Config, d Deps) *Module {
+	// Reserved for when pkg/audit exists (design.md §22 item 4 — audit-log
+	// writing is not implemented yet, tracked separately in docs/roadmap.md
+	// Phase 4). Registering the topic now costs nothing: it's inert until a
+	// real writer starts calling broker.Publish("audit.logged", ...), at
+	// which point it's already wired through to the realtime channel with no
+	// further server-side change needed. EnvelopeType overridden to
+	// TypeAuditLog so the client can tell this apart from an ordinary
+	// update; no ResourceTable — audit log rows aren't individually
+	// restrictable. Declared here, not in pkg/notify/realtime, since audit
+	// log logic itself will live in this module.
+	realtime.RegisterBroadcastTopics(
+		realtime.BroadcastTopic{
+			Topic:              messaging.TopicAuditLogged,
+			RequiredPrivileges: []string{privileges.ViewAuditLogs},
+			EnvelopeType:       realtime.TypeAuditLog,
+		},
+		realtime.BroadcastTopic{
+			Topic:              messaging.TopicUserUpdates,
+			RequiredPrivileges: []string{privileges.ViewUsers},
+			ResourceTable:      "users",
+		},
+		realtime.BroadcastTopic{
+			Topic:              messaging.TopicRoleUpdates,
+			RequiredPrivileges: []string{privileges.ViewRoles},
+			ResourceTable:      "roles",
+		},
+	)
+
 	return &Module{
-		Repository:  repo.New(deps.DB),
+		Repository:  repo.New(deps.DB, d.Persons),
+		messaging:   messaging.New(deps.Broker),
 		auth:        deps.Auth,
 		jwtSecret:   deps.Auth.JWTSecret,
 		tokenTTL:    deps.Auth.TokenTTL,
-		devMode:     !deps.Dev,
 		logLocation: cfg.LogLocation,
 	}
 }
@@ -63,7 +103,7 @@ func (m *Module) SetRBAC(rbac module.RBACChecker) { m.auth.RBAC = rbac }
 func (m *Module) Name() string { return "admin" }
 
 func (m *Module) RegisterRoutes(v1 *pine.Group) {
-	h := handlers.New(m.Repository, m.auth.RBAC, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.devMode, m.logLocation)
+	h := handlers.New(m.Repository, m.auth.RBAC, m.messaging, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.logLocation)
 
 	// Login gets its own Group() call since it needs a different middleware
 	// requirement (rate limiter, no auth) than the sibling /account group
@@ -71,7 +111,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	loginGroup := v1.Group("/account", limiter.New(limiter.Config{
 		MaxRequests: loginRateLimitMax,
 		Window:      loginRateLimitWindow,
-		ShowHeader:  true, // legitimate clients get X-RateLimit-* headers to back off intelligently
+		ShowHeader:  true,
 	}))
 	loginGroup.Post("/login", h.Login)
 
@@ -79,12 +119,20 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	account := v1.Group("/account", m.auth.Middleware)
 	account.Get("/:id", h.Account)
+	account.Put("/:id", h.UpdateUser)
 	account.Post("/:id/reset-password", h.ResetPassword)
+	account.Get("/username-available", h.CheckUsernameAvailable)
+	account.Get("/email-available", h.CheckEmailAvailable)
 
-	// Enum catalog is auth-gated only, no privilege check — it's static
-	// reference data for rendering <select> options, not a protected resource.
 	enumsGroup := v1.Group("/enums", m.auth.Middleware)
 	enumsGroup.Get("/", h.ListEnums)
+
+	// Auth-only, no privilege check — same rationale as /enums above: every
+	// client app fetches this on startup to render a "department" <select>
+	// wherever one is needed, regardless of the signed-in user's privileges.
+	deptGroup := v1.Group("/admin", m.auth.Middleware)
+	deptGroup.Get("/departments", h.ListDepartments)
+	deptGroup.Get("/departments/:id", h.GetDepartment)
 
 	viewUsers := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ViewUsers))
 	viewUsers.Get("/users", h.ListUsers)
@@ -97,6 +145,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	manageUsers.Post("/users/full", h.CreateUserWithPerson)
 	manageUsers.Put("/users/:id/active", h.SetUserActive)
 	manageUsers.Post("/users/:id/unlock", h.UnlockUser)
+	manageUsers.Delete("/users/:id", h.RetireUser)
 
 	viewRoles := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ViewRoles))
 	viewRoles.Get("/roles", h.ListRoles)
@@ -106,9 +155,16 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	manageRoles := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageRoles))
 	manageRoles.Post("/roles", h.CreateRole)
+	manageRoles.Put("/roles/:id", h.UpdateRole)
+	manageRoles.Delete("/roles/:id", h.RetireRole)
 	manageRoles.Post("/roles/:id/privileges", h.GrantPrivilege)
 	manageRoles.Post("/roles/:id/privileges/revoke", h.RevokePrivileges)
 	manageRoles.Delete("/roles/:id/privileges/:privilege", h.RevokePrivilege)
+
+	manageDepartments := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageDepartments))
+	manageDepartments.Post("/departments", h.CreateDepartment)
+	manageDepartments.Put("/departments/:id", h.UpdateDepartment)
+	manageDepartments.Delete("/departments/:id", h.RetireDepartment)
 
 	resources := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageResourceAccess))
 	resources.Post("/resources/:table/:id/restrict", h.RestrictResource)
@@ -130,7 +186,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 // The same handler functions serve both this and the JWT-gated /v1/admin/...
 // routes with zero code duplication.
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
-	h := handlers.New(m.Repository, m.auth.RBAC, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.devMode, m.logLocation)
+	h := handlers.New(m.Repository, m.auth.RBAC, m.messaging, m.jwtSecret, m.tokenTTL, m.auth.SuperAdminEmail, m.logLocation)
 	g := v1api.Group("/admin")
 
 	g.Get("/users", h.ListUsers)
@@ -142,12 +198,16 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Post("/users/:id/reset-password", h.ResetPassword)
 	g.Put("/users/:id/active", h.SetUserActive)
 	g.Post("/users/:id/unlock", h.UnlockUser)
+	g.Put("/users/:id", h.UpdateUser)
+	g.Delete("/users/:id", h.RetireUser)
 
 	g.Get("/roles", h.ListRoles)
 	g.Get("/roles/:id", h.GetRole)
 	g.Get("/roles/:id/privileges", h.ListRolePrivileges)
 	g.Get("/privileges", h.ListAllPrivileges)
 	g.Post("/roles", h.CreateRole)
+	g.Put("/roles/:id", h.UpdateRole)
+	g.Delete("/roles/:id", h.RetireRole)
 	g.Post("/roles/:id/privileges", h.GrantPrivilege)
 	g.Post("/roles/:id/privileges/revoke", h.RevokePrivileges)
 	g.Delete("/roles/:id/privileges/:privilege", h.RevokePrivilege)
@@ -156,6 +216,12 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Delete("/resources/:table/:id/restrict", h.UnrestrictResource)
 	g.Post("/resources/:table/:id/access-grants", h.GrantResourceAccess)
 	g.Delete("/resources/:table/:id/access-grants/:userId", h.RevokeResourceAccess)
+
+	g.Get("/departments", h.ListDepartments)
+	g.Get("/departments/:id", h.GetDepartment)
+	g.Post("/departments", h.CreateDepartment)
+	g.Put("/departments/:id", h.UpdateDepartment)
+	g.Delete("/departments/:id", h.RetireDepartment)
 
 	v1api.Get("/enums", h.ListEnums)
 }

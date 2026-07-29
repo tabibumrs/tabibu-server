@@ -15,12 +15,20 @@ import (
 type Repository interface {
 	CreateVisit(ctx context.Context, claims auth.Claims, req models.CreateVisitRequest) (models.Visit, error)
 	GetVisit(ctx context.Context, id int64) (models.Visit, error)
-	ListVisitsForPatient(ctx context.Context, patientID string, p listquery.Params) (listquery.Page[models.Visit], error)
+	ListVisits(ctx context.Context, filters models.ListVisitsFilters, p listquery.Params) (listquery.Page[models.Visit], error)
+	ListVisitTypes(ctx context.Context, filters models.ListVisitTypesFilters, p listquery.Params) (listquery.Page[models.VisitType], error)
+	UpdateVisit(ctx context.Context, id int64, req models.UpdateVisitRequest) (models.Visit, error)
 	VoidVisit(ctx context.Context, id int64, voidedBy, reason string) error
 
 	CreateEncounter(ctx context.Context, claims auth.Claims, visitID int64, req models.CreateEncounterRequest) (models.Encounter, error)
 	GetEncounter(ctx context.Context, id int64) (models.Encounter, error)
+	UpdateEncounter(ctx context.Context, id int64, req models.UpdateEncounterRequest) (models.Encounter, error)
 	VoidEncounter(ctx context.Context, id int64, voidedBy, reason string) error
+	ListEncounterTypes(ctx context.Context, filters models.ListEncounterTypesFilters, p listquery.Params) (listquery.Page[models.EncounterType], error)
+	GetEncounterType(ctx context.Context, id int) (models.EncounterType, error)
+	CreateEncounterType(ctx context.Context, name, description string) (models.EncounterType, error)
+	UpdateEncounterType(ctx context.Context, id int, req models.UpdateEncounterTypeRequest) (models.EncounterType, error)
+	RetireEncounterType(ctx context.Context, id int) error
 }
 
 // ErrPatientNotFound is returned by CreateVisit when req.PatientID doesn't
@@ -37,6 +45,20 @@ var ErrVisitNotFound = errors.New("visits: visit not found")
 // ErrEncounterNotFound is returned by VoidEncounter when the target row
 // doesn't exist or is already voided.
 var ErrEncounterNotFound = errors.New("visits: encounter not found")
+
+// ErrVisitTypeNotFound is returned by CreateVisit when an explicit
+// visit_type_id doesn't resolve to a non-retired visit_types row.
+var ErrVisitTypeNotFound = errors.New("visits: visit type not found")
+
+// ErrEncounterTypeNameTaken is returned by CreateEncounterType/
+// UpdateEncounterType when name would otherwise violate the DB's
+// UNIQUE(encounter_types.name) constraint.
+var ErrEncounterTypeNameTaken = errors.New("visits: encounter type name already taken")
+
+// ErrEncounterTypeNotFound is returned by UpdateEncounterType/
+// RetireEncounterType when the target row doesn't exist or is already
+// retired.
+var ErrEncounterTypeNotFound = errors.New("visits: encounter type not found")
 
 var _ Repository = (*Repo)(nil)
 

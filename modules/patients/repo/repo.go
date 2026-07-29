@@ -6,7 +6,9 @@ import (
 
 	"github.com/tabibumrs/tabibu-server/db"
 	"github.com/tabibumrs/tabibu-server/modules/patients/models"
+	"github.com/tabibumrs/tabibu-server/modules/persons"
 	"github.com/tabibumrs/tabibu-server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
 	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 	"gorm.io/gorm"
 )
@@ -18,14 +20,19 @@ type Repository interface {
 	Register(ctx context.Context, claims auth.Claims, req models.RegisterRequest) (models.Patient, error)
 	GetPatient(ctx context.Context, id string) (models.Patient, error)
 	ListPatients(ctx context.Context, filters models.ListFilters, p listquery.Params) (listquery.Page[models.Patient], error)
+	FindPatientIDs(ctx context.Context, filters models.ListFilters) ([]string, error)
+	UpdatePatient(ctx context.Context, id string, req models.UpdatePatientRequest) (models.Patient, error)
 	VoidPatient(ctx context.Context, id, voidedBy, reason string) error
 
-	CreatePatientIdentifier(ctx context.Context, patientID, identifierTypeName, identifier string, preferred bool) (models.PatientIdentifier, error)
+	CreatePatientIdentifier(ctx context.Context, patientID string, req models.CreateIdentifierRequest) (models.PatientIdentifier, error)
 	ListPatientIdentifiers(ctx context.Context, patientID string, p listquery.Params) (listquery.Page[models.PatientIdentifier], error)
+	UpdateIdentifier(ctx context.Context, id int64, req models.UpdateIdentifierRequest) (models.PatientIdentifier, error)
 	VoidPatientIdentifier(ctx context.Context, id int64) error
+	ListIdentifierTypes(ctx context.Context, filters models.ListIdentifierTypesFilters, p listquery.Params) (listquery.Page[models.PatientIdentifierType], error)
 
-	CreateQueueEntry(ctx context.Context, patientID string, visitID int64, service string, departmentID *int64) (models.PatientQueue, error)
+	CreateQueueEntry(ctx context.Context, patientID string, visitID int64, service string, departmentID *int64, priority enums.TriagePriority) (models.PatientQueue, error)
 	ListQueueEntriesForPatient(ctx context.Context, patientID string, p listquery.Params) (listquery.Page[models.PatientQueue], error)
+	UpdateQueueEntry(ctx context.Context, id int64, req models.UpdateQueueEntryRequest) (models.PatientQueue, error)
 }
 
 // ErrUnknownIdentifierType is returned when an identifier_type name doesn't
@@ -40,12 +47,17 @@ var ErrPatientNotFound = errors.New("patients: patient not found")
 // row doesn't exist or is already voided.
 var ErrIdentifierNotFound = errors.New("patients: identifier not found")
 
+// ErrQueueEntryNotFound is returned by UpdateQueueEntry when the target row
+// doesn't exist.
+var ErrQueueEntryNotFound = errors.New("patients: queue entry not found")
+
 var _ Repository = (*Repo)(nil) // compile-time: Repo must implement Repository
 
 type Repo struct {
-	db *gorm.DB
+	db      *gorm.DB
+	persons persons.Service
 }
 
-func New(d *db.DB) *Repo {
-	return &Repo{db: d.ORM}
+func New(d *db.DB, personsService persons.Service) *Repo {
+	return &Repo{db: d.ORM, persons: personsService}
 }

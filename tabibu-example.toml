@@ -70,7 +70,6 @@ twilio_from = ""
 provider = "expo"
 
 [offline]
-storage_dir            = "./offline-uploads/"
 max_retries            = 10
 retry_interval_seconds = 60
 

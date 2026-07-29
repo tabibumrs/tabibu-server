@@ -4,9 +4,10 @@ import (
 	"github.com/BryanMwangi/pine"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	"github.com/tabibumrs/tabibu-server/pkg/apierr"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
-func (h *Handler) Get(c *pine.Ctx) error {
+func (h *Handler) GetPatient(c *pine.Ctx) error {
 	id := c.Params("id")
 	if id == "" {
 		return h.Error(c, apierr.CodeIDRequired)
@@ -29,5 +30,5 @@ func (h *Handler) Get(c *pine.Ctx) error {
 	if err != nil {
 		return h.Error(c, apierr.CodePatientNotFound)
 	}
-	return c.JSON(patient)
+	return c.JSON(listquery.NewData(patient))
 }

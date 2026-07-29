@@ -25,6 +25,14 @@ func New(deps module.Deps) *Module {
 	}
 }
 
+// SetRBAC backfills the RBAC checker after construction — persons.New must
+// run before admin.New (admin.Deps needs persons.Service() as a constructor
+// argument), but deps.Auth.RBAC only exists after admin bootstraps it via
+// rbac.New(adminModule), which itself needs adminModule to already exist.
+// Mirrors admin.Module's own SetRBAC for the same reason: cmd/server.go
+// calls this right after deps.Auth.RBAC is set.
+func (m *Module) SetRBAC(rbac module.RBACChecker) { m.auth.RBAC = rbac }
+
 func (m *Module) Name() string { return "persons" }
 
 // Service returns the cross-module read interface. Other modules depend on
@@ -36,15 +44,29 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	readGroup := v1.Group("/persons", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
 	readGroup.Get("/", h.List)
+	readGroup.Get("/attribute-types", h.ListAttributeTypes)
+	readGroup.Get("/attribute-types/:id", h.GetAttributeType)
+	readGroup.Get("/relationship-types", h.ListRelationshipTypes)
+	readGroup.Get("/relationship-types/:id", h.GetRelationshipType)
 	readGroup.Get("/:id", h.Get)
 	readGroup.Get("/:id/address", h.ListAddresses)
 	readGroup.Get("/:id/attributes", h.ListAttributes)
 
 	writeGroup := v1.Group("/persons", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
 	writeGroup.Post("/", h.Create)
+	writeGroup.Post("/attribute-types", h.CreateAttributeType)
+	writeGroup.Put("/attribute-types/:id", h.UpdateAttributeType)
+	writeGroup.Delete("/attribute-types/:id", h.RetireAttributeType)
+	writeGroup.Post("/relationship-types", h.CreateRelationshipType)
+	writeGroup.Put("/relationship-types/:id", h.UpdateRelationshipType)
+	writeGroup.Delete("/relationship-types/:id", h.RetireRelationshipType)
 	writeGroup.Post("/:id/address", h.CreateAddress)
+	writeGroup.Put("/:id/address/:addressId", h.UpdateAddress)
 	writeGroup.Post("/:id/next-of-kin", h.CreateNextOfKin)
+	writeGroup.Put("/:id/next-of-kin/:relationshipId", h.UpdateNextOfKin)
 	writeGroup.Post("/:id/attributes", h.CreateAttribute)
+	writeGroup.Put("/:id/attributes/:attributeId", h.UpdateAttribute)
+	writeGroup.Put("/:id", h.Update)
 	writeGroup.Delete("/:id", h.VoidPerson)
 	writeGroup.Delete("/:id/address/:addressId", h.VoidAddress)
 	writeGroup.Delete("/:id/attributes/:attributeId", h.VoidAttribute)
@@ -54,13 +76,27 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	h := handlers.New(m.Repository)
 	g := v1api.Group("/persons")
 	g.Get("/", h.List)
+	g.Get("/attribute-types", h.ListAttributeTypes)
+	g.Get("/attribute-types/:id", h.GetAttributeType)
+	g.Get("/relationship-types", h.ListRelationshipTypes)
+	g.Get("/relationship-types/:id", h.GetRelationshipType)
 	g.Get("/:id", h.Get)
 	g.Get("/:id/address", h.ListAddresses)
 	g.Get("/:id/attributes", h.ListAttributes)
 	g.Post("/", h.Create)
+	g.Post("/attribute-types", h.CreateAttributeType)
+	g.Put("/attribute-types/:id", h.UpdateAttributeType)
+	g.Delete("/attribute-types/:id", h.RetireAttributeType)
+	g.Post("/relationship-types", h.CreateRelationshipType)
+	g.Put("/relationship-types/:id", h.UpdateRelationshipType)
+	g.Delete("/relationship-types/:id", h.RetireRelationshipType)
 	g.Post("/:id/address", h.CreateAddress)
+	g.Put("/:id/address/:addressId", h.UpdateAddress)
 	g.Post("/:id/next-of-kin", h.CreateNextOfKin)
+	g.Put("/:id/next-of-kin/:relationshipId", h.UpdateNextOfKin)
 	g.Post("/:id/attributes", h.CreateAttribute)
+	g.Put("/:id/attributes/:attributeId", h.UpdateAttribute)
+	g.Put("/:id", h.Update)
 	g.Delete("/:id", h.VoidPerson)
 	g.Delete("/:id/address/:addressId", h.VoidAddress)
 	g.Delete("/:id/attributes/:attributeId", h.VoidAttribute)

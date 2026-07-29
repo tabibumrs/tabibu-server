@@ -55,15 +55,15 @@ type ListConceptsFilters struct {
 }
 
 var ListConceptsSortOptions = []listquery.SortOption{
-	{Field: "name", Label: "Preferred name"},
-	{Field: "created_at", Label: "Creation date"},
+	{Field: "name", Type: listquery.FieldTypeString, Label: "Preferred name"},
+	{Field: "created_at", Type: listquery.FieldTypeDate, Label: "Creation date"},
 }
 
 var ListConceptsFilterOptions = []listquery.FilterOption{
-	{Field: "query", Type: "string", Label: "Search by name"},
-	{Field: "class_id", Type: "int", Label: "Filter by concept class id"},
-	{Field: "datatype_id", Type: "int", Label: "Filter by datatype id"},
-	{Field: "include_retired", Type: "bool", Label: "Include retired concepts (excluded by default)"},
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by name"},
+	{Field: "class_id", Type: listquery.FieldTypeInt, Label: "Filter by concept class id"},
+	{Field: "datatype_id", Type: listquery.FieldTypeInt, Label: "Filter by datatype id"},
+	{Field: "include_retired", Type: listquery.FieldTypeBool, Label: "Include retired concepts (excluded by default)"},
 }
 
 // ConceptSetMember is one member of a concept set (e.g. the "Vital Signs"
@@ -103,12 +103,12 @@ type ListConceptClassesFilters struct {
 }
 
 var ListConceptClassesSortOptions = []listquery.SortOption{
-	{Field: "name", Label: "Class name"},
+	{Field: "name", Type: listquery.FieldTypeString, Label: "Class name"},
 }
 
 var ListConceptClassesFilterOptions = []listquery.FilterOption{
-	{Field: "query", Type: "string", Label: "Search by name or description"},
-	{Field: "include_retired", Type: "bool", Label: "Include retired classes (excluded by default)"},
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by name or description"},
+	{Field: "include_retired", Type: listquery.FieldTypeBool, Label: "Include retired classes (excluded by default)"},
 }
 
 type ConceptDatatype struct {
@@ -123,7 +123,7 @@ func (ConceptDatatype) TableName() string { return "concept_datatypes" }
 // tabibu_schema.sql — so ListConceptDatatypes takes no filters, pagination/
 // sort only.
 var ListConceptDatatypesSortOptions = []listquery.SortOption{
-	{Field: "name", Label: "Datatype name"},
+	{Field: "name", Type: listquery.FieldTypeString, Label: "Datatype name"},
 }
 
 type ConceptName struct {

@@ -925,12 +925,12 @@ Two middleware, always chained in this order (`Authenticate` must run first — 
 populates the claims `RequirePrivilege` reads):
 
 ```go
-group := v1.Group("/patients", deps.Auth.Middleware, middlewares.RequirePrivilege(deps.Auth.RBAC, privileges.Write))
+group := v1.Group("/patients", deps.Auth.Middleware, middlewares.RequirePrivilege(deps.Auth.RBAC, privileges.ManagePatients))
 ```
 
 Since `Group(prefix, middlewares...)` applies uniformly to every route on that group,
-a path needing different privileges per HTTP method (e.g. `GET` needs `Read`, `POST`
-needs `Write`) gets **one `v1.Group(...)` call per privilege level**, all sharing the
+a path needing different privileges per HTTP method (e.g. `GET` needs `ViewPatients`, `POST`
+needs `ManagePatients`) gets **one `v1.Group(...)` call per privilege level**, all sharing the
 same path prefix — this is safe, `Group()` just returns a new value each time, nothing
 is mutated or double-registered. See `modules/patients/patients.go` for the canonical
 example.
@@ -948,7 +948,8 @@ can, err := h.rbac.CanAccessResource(c.Context(), claims.UserID, claims.RoleID, 
 This is the **one call any module makes** for record-level visibility — no per-table ACL
 schema or repo methods needed. Restricting/granting access to a row is handled
 generically by `admin`'s `/admin/resources/:table/:id/...` routes, not duplicated in
-each owning module.
+each owning module. The `"patients"` literal above is exactly what `meta.resource_table`
+reports back on `GET /patients`/`GET /patients/:id` (§21) — a client never hardcodes it.
 
 ### Privilege string ownership
 
@@ -1402,7 +1403,10 @@ module writes its own per-endpoint pagination wrapper:
 {
   "data": [{ "...": "..." }],
   "options": {
-    "meta": { "page": 1, "per_page": 20, "total": 143, "total_pages": 8 },
+    "meta": {
+      "page": 1, "per_page": 20, "total": 143, "total_pages": 8,
+      "resource_table": "patients"
+    },
     "sort_fields": [{ "field": "created_at", "label": "Registration date" }],
     "filters": [
       { "field": "query", "type": "string", "label": "Search by name or phone" }
@@ -1415,6 +1419,57 @@ module writes its own per-endpoint pagination wrapper:
 the current page and what filters/sort fields this endpoint supports, instead of hardcoding
 either side. The same idea already used for `GET /concepts/sets/:uuid/members` (discoverable
 vitals) and `GET /enums` (discoverable enum values).
+
+### `resource_table` — telling a client what to restrict
+
+`meta.resource_table` names the GORM table each returned row belongs to (`"patients"`,
+`"users"`, `"roles"`, ...) — the exact string a client passes as `:table` in
+`POST /admin/resources/:table/:id/restrict` (§17's record-level ACL system). Without this, a
+client has no way to know what string to put there; the field makes the resource-restriction
+routes self-discoverable instead of requiring the table name to be hardcoded or documented
+out-of-band.
+
+It's populated automatically, never passed by hand: `pkg/listquery.TableNamer` is the
+`TableName() string` method every domain model already implements per §7's GORM convention, so
+`NewPage[T]`/`NewData[T]` (below) derive `resource_table` straight from `T`'s own `TableName()`.
+This means it can never drift from the model's actual table, and a cross-table projection
+struct that embeds a domain model (e.g. `admin.UserWithPerson` embedding `models.User`) gets it
+for free via Go's method promotion — no extra wiring needed on top of already following §7.
+`resource_table` comes back empty (and is omitted from the JSON) for a response with no single
+backing table row — a computed/aggregate endpoint like `GetVitals` or `GetCapabilities` returns
+its model bare, un-enveloped, rather than through `NewData`.
+
+### Single-record `Get<X>` responses — `listquery.Data[T]`
+
+A `Get<X>` handler that fetches and returns exactly one domain model instance wraps it the same
+way a list response is wrapped, via `listquery.NewData`:
+
+```go
+func (h *Handler) GetPatient(c *pine.Ctx) error {
+    patient, err := h.repo.GetPatient(c.Context(), id)
+    if err != nil {
+        return h.Error(c, apierr.CodePatientNotFound)
+    }
+    return c.JSON(listquery.NewData(patient))
+}
+```
+
+```json
+{
+  "data": { "...": "..." },
+  "meta": { "resource_table": "patients" }
+}
+```
+
+`{data, meta}` mirrors `Page`'s `{data, options}` shape — one small, consistent envelope
+convention across every read endpoint, list or single-record, rather than some routes returning
+a bare object and others a wrapped one. `Data[T]`/`DataMeta` live beside `Page`/`Options` in
+`pkg/listquery`; `NewData[T](v T) Data[T]` is the only constructor, deriving `resource_table`
+from `T` exactly like `NewPage` does. As with list responses, a handler returning a
+computed/aggregate value with no backing table (`GetVitals`, `GetCapabilities`,
+`GetGatewayConfig`) skips this wrapper and returns its value bare — `NewData` is for "fetch one
+row of a domain model by id," not a blanket rule for every `GET` handler regardless of what it
+returns.
 
 ### `pkg/listquery`
 
@@ -1618,7 +1673,7 @@ recipient, same as a push would have.
 shape as `EmailSender`/`SMSSender`/`PushSender`, §6); the concrete implementation
 (`*realtime.Hub`) is constructed once in `cmd/server.go` and threaded through `module.Deps`.
 
-### Channel 2 — Generic realtime updates: `RegisterBroadcastTopic`
+### Channel 2 — Generic realtime updates: `RegisterBroadcastTopics`
 
 This is how **any** module pushes a live "this changed" signal, with **no new publish-side
 API** — a module keeps calling `broker.Publish` on its own topic exactly as §5 already
@@ -1627,18 +1682,39 @@ fan out over WebSocket:
 
 ```go
 // pkg/notify/realtime/topics.go
-func RegisterBroadcastTopic(topic, requiredPrivilege, resourceTable string)
+type BroadcastTopic struct {
+    Topic              string
+    RequiredPrivileges []string // AND semantics — see below
+    ResourceTable      string   // optional; see "Per-record ACL on broadcasts" below
+    EnvelopeType       string   // optional; defaults to TypeUpdate
+}
+
+func RegisterBroadcastTopics(topics ...BroadcastTopic)
 ```
 
 Call once, from the owning module's `New()` (mirrors where every other one-time registration
-in this codebase happens — privilege registration, §17's `pkg.Register`). `resourceTable` is
-optional (`""` to skip): see "Per-record ACL on broadcasts" below for what setting it does.
-Published payloads on a registered topic are expected to already be `UpdatePayload`-shaped
-JSON — the Hub forwards `msg.Payload` verbatim, it does not reshape it, so the publishing
-module is responsible for marshalling the right shape before calling `broker.Publish`.
+in this codebase happens — privilege registration, §17's `pkg.Register`), passing every topic
+the module wants to broadcast in a single call rather than one call per topic — e.g. a module
+declaring realtime updates for several resources at once registers them together. There is
+deliberately only this one entry point, not a singular/plural pair — a single-topic caller just
+passes a one-element list, so there's one API to learn rather than two that can drift out of
+sync with each other (an earlier singular convenience wrapper was removed for exactly this
+reason once `EnvelopeType` needed expressing).
+
+`RequiredPrivileges` uses **AND semantics** — a connection must hold every listed privilege to
+receive that topic's broadcasts (same convention as the extension module's
+`required_privileges`, §20), not just one of them. An empty slice (or a slice containing only
+`""`) allows any authenticated connection. `ResourceTable` is optional (`""` to skip): see "Per-
+record ACL on broadcasts" below for what setting it does. `EnvelopeType` is optional (defaults
+to `TypeUpdate`) — set it to a different registered envelope type (e.g. `TypeAuditLog`) when a
+topic's broadcasts should be framed differently on the wire; see the admin module's audit-log
+registration below for the one topic that does this today. Published payloads on a registered
+topic are expected to already be `UpdatePayload`-shaped JSON — the Hub forwards `msg.Payload`
+verbatim, it does not reshape it, so the publishing module is responsible for marshalling the
+right shape before calling `broker.Publish`.
 
 `Hub.Subscribe(ctx, b)` (called once at startup, in `cmd/server.go`, right after every module
-has had the chance to call `RegisterBroadcastTopic` during construction) subscribes to every
+has had the chance to call `RegisterBroadcastTopics` during construction) subscribes to every
 registered topic under consumer group `"realtime.hub"`, using `broker.SubscribeWithRetry`
 (§5's dead-letter/retry story, plus staggered backoff — 5s then 15s — so a broker still coming
 up at boot doesn't take a topic down permanently; a topic that still fails after retries is
@@ -1706,7 +1782,11 @@ SubscribingModule" note in `patients.go`).
 `modules/patients/patients.go`'s `New()`:
 
 ```go
-realtime.RegisterBroadcastTopic(messaging.TopicPatientUpdates, privileges.Read, "patients")
+realtime.RegisterBroadcastTopics(realtime.BroadcastTopic{
+    Topic:              messaging.TopicPatientUpdates,
+    RequiredPrivileges: []string{privileges.ViewPatients},
+    ResourceTable:      "patients",
+})
 ```
 
 Any connected client holding `patients:read` (and passing the per-record ACL check, since
@@ -1728,7 +1808,7 @@ own topic-naming philosophy (`<module>.<event>`), not one topic multiplexing two
 schemas.
 
 **Fan-out itself is completely unaffected by any of this.** If a *different* topic is being
-designed from scratch and its payload is already `UpdatePayload`-shaped, `RegisterBroadcastTopic`
+designed from scratch and its payload is already `UpdatePayload`-shaped, `RegisterBroadcastTopics`
 just adds `"realtime.hub"` as one more independent consumer group on it, coexisting with however
 many other groups already subscribe — exactly §5's fan-out model, no special-casing, and this
 is real today: `TopicPatientUpdates` itself could gain a second, unrelated consumer group
@@ -1742,28 +1822,28 @@ another's.
 
 ### Per-record ACL on broadcasts
 
-Privilege filtering (`c.hasPrivilege`, cached on `Conn`) is necessary but not sufficient —
-`§17`'s per-record ACL (`restricted_resources`/`resource_access_grants`, enforced by
-`RBACChecker.CanAccessResource`, e.g. `GET /patients/:id` at
-`modules/patients/handlers/get_handlers.go`) can restrict an *individual* record beyond what
-role privileges alone would allow. A broadcast that only checked privilege would leak an
-individually-restricted record's data to anyone holding the role-level privilege — silently
-bypassing a check the equivalent `GET` endpoint enforces.
+Privilege filtering (`c.hasPrivileges`, cached on `Conn`, AND semantics across
+`RequiredPrivileges`) is necessary but not sufficient — `§17`'s per-record ACL
+(`restricted_resources`/`resource_access_grants`, enforced by `RBACChecker.CanAccessResource`,
+e.g. `GET /patients/:id` at `modules/patients/handlers/get_handlers.go`) can restrict an
+*individual* record beyond what role privileges alone would allow. A broadcast that only
+checked privilege would leak an individually-restricted record's data to anyone holding the
+role-level privilege — silently bypassing a check the equivalent `GET` endpoint enforces.
 
-`RegisterBroadcastTopic`'s third argument closes this gap. When `resourceTable != ""`,
-`Hub.Subscribe`'s delivery filter additionally calls
-`ResourceChecker.CanAccessResource(ctx, conn.userID, conn.roleID, conn.superAdmin,
-resourceTable, string(msg.Key))` per candidate connection before delivering — using the
-broker message's own `Key` as the resource id, so a publishing module must set `Key` to the
-record's id (as `publishUpdate` does above). `ResourceChecker` is a one-method interface local
-to `pkg/notify/realtime` (structurally matching `pkg/rbac.Checker.CanAccessResource`) rather
-than importing `module.RBACChecker` — keeps `pkg/notify/realtime` from depending on
-`modules/`, consistent with every other `pkg/` package in this codebase. `realtime.NewHub`
-takes anything satisfying it; `cmd/server.go` passes `deps.Auth.RBAC` (its method set already
-satisfies the narrower interface structurally, no conversion needed).
+`BroadcastTopic.ResourceTable` closes this gap. When it's set (non-empty), `Hub.Subscribe`'s
+delivery filter additionally calls `ResourceChecker.CanAccessResource(ctx, conn.userID,
+conn.roleID, conn.superAdmin, resourceTable, string(msg.Key))` per candidate connection before
+delivering — using the broker message's own `Key` as the resource id, so a publishing module
+must set `Key` to the record's id (as `publishUpdate` does above). `ResourceChecker` is a
+one-method interface local to `pkg/notify/realtime` (structurally matching
+`pkg/rbac.Checker.CanAccessResource`) rather than importing `module.RBACChecker` — keeps
+`pkg/notify/realtime` from depending on `modules/`, consistent with every other `pkg/` package
+in this codebase. `realtime.NewHub` takes anything satisfying it; `cmd/server.go` passes
+`deps.Auth.RBAC` (its method set already satisfies the narrower interface structurally, no
+conversion needed).
 
 This check is genuinely opt-in, not just documented-but-inert: topics that never need it
-(`resourceTable: ""` — e.g. the reserved `audit.logged` topic below, since audit rows aren't
+(`ResourceTable: ""` — e.g. the `audit.logged` topic below, since audit rows aren't
 individually restrictable) pay zero extra cost. Topics that opt in pay one `CanAccessResource`
 call per candidate connection per message — cheap for the common case, since `pkg/rbac`'s own
 implementation short-circuits immediately for an unrestricted record (one indexed lookup, not
@@ -1773,10 +1853,22 @@ a join) before ever reaching the grant/privilege checks.
 
 `audit_logs` writing itself doesn't exist yet (tracked separately — `pkg/audit` is a future
 `docs/roadmap.md` item). The realtime plumbing for it is reserved now so it's ready the moment
-a writer exists: `pkg/notify/realtime/topics.go`'s `init()` registers `"audit.logged"` with
-privilege `admin:audit:view` and envelope type `audit_log` — inert until something actually
-calls `broker.Publish` on that topic. No `resourceTable` — audit rows aren't individually
-restrictable.
+a writer exists — registered by `modules/admin/admin.go`'s `New()` (not
+`pkg/notify/realtime` itself; audit-log logic will live in the admin module, so it owns this
+topic the same way patients owns its own):
+
+```go
+realtime.RegisterBroadcastTopics(realtime.BroadcastTopic{
+    Topic:              "audit.logged",
+    RequiredPrivileges: []string{privileges.ViewAuditLogs}, // "admin:audit:view"
+    EnvelopeType:       realtime.TypeAuditLog,
+})
+```
+
+Inert until something actually calls `broker.Publish` on that topic — no `ResourceTable`, audit
+rows aren't individually restrictable. `EnvelopeType: TypeAuditLog` is the one topic registered
+so far that overrides the default envelope type, so the client can tell an audit push apart
+from an ordinary `update` on the wire.
 
 ### Admin log streaming — a different protocol, on purpose
 
@@ -1815,12 +1907,12 @@ the extension module's `ProxyUI`/`LogsWS` (§20), which face the identical const
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | Hub (connection registry, ping/pong keepalive, reconnect-friendly)    | Done — `pkg/notify/realtime`                                       |
 | Notifications: realtime-before-push, delivery tracking, escalation    | Done                                                                |
-| Generic broadcast (`RegisterBroadcastTopic`) + per-record ACL         | Done — `modules/patients` is the one real producer so far           |
+| Generic broadcast (`RegisterBroadcastTopics`), multi-topic/multi-privilege, per-record ACL | Done — `modules/patients` is the one real producer so far |
 | Admin log streaming, switchable single connection                     | Done                                                                |
-| Audit-log push                                                        | Plumbing only — no `pkg/audit` writer exists yet                    |
+| Audit-log push                                                        | Topic registered (`modules/admin`) — no `pkg/audit` writer publishes to it yet |
 | Frontend data-handling layer (connect/parse/hold, `subscribeToUpdates`) | Done — `tabibu/store/notifications-store.ts`, see `tabibu/design.md` §15 |
 | Frontend screen rendering (toasts, live-patched lists, navigation)     | **Not started** — deliberately out of scope so far                  |
-| Other modules publishing their own `RegisterBroadcastTopic` updates   | Not started — `patients.updates` is the only registered topic today  |
+| Other modules publishing their own `RegisterBroadcastTopics` updates  | Not started — `patients.updates` and `audit.logged` are the only registered topics today |
 
 When adding a new module's realtime updates, follow the patients example above: publish a
 dedicated `UpdatePayload`-shaped topic for the broadcast (separate from any

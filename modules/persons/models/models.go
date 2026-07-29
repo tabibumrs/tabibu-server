@@ -46,11 +46,11 @@ type ListFilters struct {
 }
 
 var ListSortOptions = []listquery.SortOption{
-	{Field: "created_at", Label: "Registration date"},
+	{Field: "created_at", Type: listquery.FieldTypeDate, Label: "Registration date"},
 }
 
 var ListFilterOptions = []listquery.FilterOption{
-	{Field: "query", Type: "string", Label: "Search by name, email, or phone"},
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by name, email, or phone"},
 }
 
 type PersonAddress struct {
@@ -76,7 +76,26 @@ type PersonAddress struct {
 func (PersonAddress) TableName() string { return "person_addresses" }
 
 var PersonAddressSortOptions = []listquery.SortOption{
-	{Field: "id", Label: "Creation order"},
+	{Field: "id", Type: listquery.FieldTypeInt, Label: "Creation order"},
+}
+
+// UpdateAddressRequest carries a partial update — nil fields are left
+// unchanged.
+type UpdateAddressRequest struct {
+	Preferred    *bool
+	AddressLine1 *string
+	AddressLine2 *string
+	Village      *string
+	SubLocation  *string
+	Location     *string
+	Ward         *string
+	SubCounty    *string
+	County       *string
+	City         *string
+	PostalCode   *string
+	Country      *string
+	Latitude     *float64
+	Longitude    *float64
 }
 
 type PersonAttribute struct {
@@ -90,7 +109,15 @@ type PersonAttribute struct {
 func (PersonAttribute) TableName() string { return "person_attributes" }
 
 var PersonAttributeSortOptions = []listquery.SortOption{
-	{Field: "id", Label: "Creation order"},
+	{Field: "id", Type: listquery.FieldTypeInt, Label: "Creation order"},
+}
+
+// UpdateAttributeRequest carries a partial update — nil fields are left
+// unchanged. Only Value is editable; attribute_type_id is fixed at creation
+// (changing which attribute a value belongs to isn't a real "edit", it's a
+// different attribute — void and re-create for that case).
+type UpdateAttributeRequest struct {
+	Value *string
 }
 
 type PersonAttributeType struct {
@@ -104,6 +131,46 @@ type PersonAttributeType struct {
 }
 
 func (PersonAttributeType) TableName() string { return "person_attribute_types" }
+
+// ListAttributeTypesFilters is ListAttributeTypes' filter set.
+type ListAttributeTypesFilters struct {
+	Query          string
+	IncludeRetired bool
+}
+
+// SortWeight (not name) is the default sort — it exists specifically so a
+// UI dynamically building a registration form can render attribute-capture
+// fields in the order a hospital configured them, not alphabetically.
+var ListAttributeTypesSortOptions = []listquery.SortOption{
+	{Field: "sort_weight", Type: listquery.FieldTypeInt, Label: "Display order"},
+	{Field: "name", Type: listquery.FieldTypeString, Label: "Attribute name"},
+}
+
+var ListAttributeTypesFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by name or description"},
+	{Field: "include_retired", Type: listquery.FieldTypeBool, Label: "Include retired attribute types (excluded by default)"},
+}
+
+// CreateAttributeTypeRequest declares a new capturable person attribute
+// (e.g. "occupation") — CreatePersonAttribute already resolves any name in
+// this catalog dynamically, so adding one here needs zero other backend
+// changes. Lets each hospital configure what it wants captured during
+// registration/the patient journey.
+type CreateAttributeTypeRequest struct {
+	Name        string
+	Description string
+	Datatype    enums.AttrDatatype
+	SortWeight  int
+}
+
+// UpdateAttributeTypeRequest carries a partial update — nil fields are left
+// unchanged.
+type UpdateAttributeTypeRequest struct {
+	Name        *string
+	Description *string
+	Datatype    *enums.AttrDatatype
+	SortWeight  *int
+}
 
 type Relationship struct {
 	ID                 int64  `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
@@ -127,16 +194,70 @@ type RelationshipType struct {
 
 func (RelationshipType) TableName() string { return "relationship_types" }
 
+// ListRelationshipTypesFilters is ListRelationshipTypes' filter set.
+type ListRelationshipTypesFilters struct {
+	Query          string
+	IncludeRetired bool
+}
+
+var ListRelationshipTypesSortOptions = []listquery.SortOption{
+	{Field: "a_is_to_b", Type: listquery.FieldTypeString, Label: "Relationship name"},
+}
+
+var ListRelationshipTypesFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by relationship name or description"},
+	{Field: "include_retired", Type: listquery.FieldTypeBool, Label: "Include retired relationship types (excluded by default)"},
+}
+
+// CreateRelationshipTypeRequest declares a new relationship type — e.g. a
+// hospital-specific label beyond the seeded Next of Kin/Spouse/Daughter/
+// Son/Other set. AIsToB is the unique key (e.g. "Daughter"); BIsToA is the
+// reciprocal label from the other person's perspective (e.g. "Parent").
+type CreateRelationshipTypeRequest struct {
+	AIsToB      string
+	BIsToA      string
+	Description string
+}
+
+// UpdateRelationshipTypeRequest carries a partial update — nil fields are
+// left unchanged.
+type UpdateRelationshipTypeRequest struct {
+	AIsToB      *string
+	BIsToA      *string
+	Description *string
+}
+
 // NextOfKinRequest creates both the kin's own Person row and a Relationship
 // linking them to an existing person in one call — see repo.CreateNextOfKin.
+// PrimaryPhone is named/tagged to match Person.PrimaryPhone and
+// UpdatePersonRequest's own field exactly, not "phone" — the same concept
+// keeps the same name everywhere a Person's phone number appears.
+// RelationshipTypeID is optional — omitted, it resolves to the seeded
+// "Next of Kin" type, same as before this field existed. Sex is also
+// optional — omitted, it defaults to enums.SexUnknown, same as before this
+// field existed; supplying it also sharpens MatchOrCreatePerson's dedup
+// match (see repo.CreateNextOfKin) beyond every kin otherwise matching on
+// sex=unknown alone.
 type NextOfKinRequest struct {
-	GivenName          string `json:"given_name"  pine:"required"`
-	FamilyName         string `json:"family_name" pine:"required"`
-	Phone              string `json:"phone"       pine:"required"`
-	IsEmergencyContact bool   `json:"is_emergency_contact"`
+	GivenName          string     `json:"given_name"    pine:"required"`
+	FamilyName         string     `json:"family_name"   pine:"required"`
+	PrimaryPhone       string     `json:"primary_phone" pine:"required"`
+	IsEmergencyContact bool       `json:"is_emergency_contact"`
+	RelationshipTypeID *int       `json:"relationship_type_id,omitempty"`
+	Sex                *enums.Sex `json:"sex,omitempty"`
 }
 
 type NextOfKinResult struct {
 	Person       Person       `json:"person"`
 	Relationship Relationship `json:"relationship"`
+}
+
+// UpdateRelationshipRequest carries a partial update — nil fields are left
+// unchanged. IsEmergencyContact and RelationshipTypeID are the only
+// editable fields here; the kin's own name/phone are Person fields, edited
+// via the generic PUT /persons/:id (using the kin's own person id,
+// NextOfKinResult.person.id) rather than a second route for the same data.
+type UpdateRelationshipRequest struct {
+	IsEmergencyContact *bool
+	RelationshipTypeID *int
 }

@@ -38,6 +38,31 @@ func (r *Repo) CreatePersonAttribute(ctx context.Context, personID, attributeTyp
 	return attr, nil
 }
 
+// UpdateAttribute applies only the fields req sets, then re-fetches the row.
+func (r *Repo) UpdateAttribute(ctx context.Context, id int64, req models.UpdateAttributeRequest) (models.PersonAttribute, error) {
+	var existing models.PersonAttribute
+	if req.Value == nil {
+		if err := r.db.WithContext(ctx).Where("id = ? AND voided = false", id).First(&existing).Error; err != nil {
+			return models.PersonAttribute{}, ErrAttributeNotFound
+		}
+		return existing, nil
+	}
+
+	result := r.db.WithContext(ctx).Model(&models.PersonAttribute{}).
+		Where("id = ? AND voided = false", id).
+		Update("value_reference", *req.Value)
+	if result.Error != nil {
+		return models.PersonAttribute{}, fmt.Errorf("persons: update attribute: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return models.PersonAttribute{}, ErrAttributeNotFound
+	}
+	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&existing).Error; err != nil {
+		return models.PersonAttribute{}, fmt.Errorf("persons: update attribute: refetch: %w", err)
+	}
+	return existing, nil
+}
+
 func (r *Repo) ListPersonAttributes(ctx context.Context, personID string, p listquery.Params) (listquery.Page[models.PersonAttribute], error) {
 	base := r.db.WithContext(ctx).Model(&models.PersonAttribute{}).
 		Where("person_id = ? AND voided = false", personID)

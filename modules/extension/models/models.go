@@ -45,10 +45,10 @@ type ListFilters struct {
 }
 
 var ListSortOptions = []listquery.SortOption{
-	{Field: "name", Label: "Extension name"},
+	{Field: "name", Type: listquery.FieldTypeString, Label: "Extension name"},
 }
 
 var ListFilterOptions = []listquery.FilterOption{
-	{Field: "category", Type: "string", Label: "Filter by category"},
-	{Field: "enabled", Type: "bool", Label: "Show only enabled extensions"},
+	{Field: "category", Type: listquery.FieldTypeString, Label: "Filter by category"},
+	{Field: "enabled", Type: listquery.FieldTypeBool, Label: "Show only enabled extensions"},
 }

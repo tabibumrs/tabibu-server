@@ -86,7 +86,7 @@ CREATE TABLE "public"."persons" (
     "cause_of_death" int,
     "primary_phone" text,
     "alt_phone" text,
-    "email" text,
+    "email" text UNIQUE,
     "photo_url" text,
     "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "created_by" uuid,
@@ -202,6 +202,8 @@ CREATE TABLE "public"."patient_identifiers" (
     PRIMARY KEY ("id")
 );
 
+CREATE INDEX "patient_identifiers_ix_identifier_type" ON "public"."patient_identifiers" ("identifier_type_id");
+
 CREATE TABLE "public"."patient_conditions" (
     "id" bigserial NOT NULL,
     "patient_id" uuid NOT NULL,
@@ -261,6 +263,10 @@ CREATE TABLE "public"."roles" (
     "name" text NOT NULL UNIQUE,
     "role_group" text NOT NULL,
     "description" text,
+    "retired" boolean NOT NULL DEFAULT false,
+    "retired_by" uuid,
+    "date_retired" timestamptz,
+    "retire_reason" text,
     PRIMARY KEY ("id")
 );
 
@@ -729,6 +735,7 @@ CREATE TABLE "public"."visit_types" (
     "id" serial NOT NULL,
     "name" text NOT NULL UNIQUE,
     "description" text,
+    "care_setting" care_setting_enum NOT NULL DEFAULT 'outpatient',
     "retired" boolean NOT NULL DEFAULT false,
     PRIMARY KEY ("id")
 );
