@@ -11,7 +11,7 @@ import (
 	"github.com/BryanMwangi/pine/logger"
 	"github.com/BurntSushi/toml"
 	"github.com/tabibumrs/tabibu-server/config"
-	"github.com/tabibumrs/tabibu-server/modules/extension/repo"
+	"github.com/tabibumrs/tabibu-server/modules/extensions/repo"
 	"github.com/tabibumrs/tabibu-server/modules/patients"
 	"github.com/tabibumrs/tabibu-server/pkg/auth"
 	"github.com/tabibumrs/tabibu-server/pkg/broker"

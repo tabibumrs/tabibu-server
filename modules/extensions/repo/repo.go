@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/tabibumrs/tabibu-server/db"
-	"github.com/tabibumrs/tabibu-server/modules/extension/models"
+	"github.com/tabibumrs/tabibu-server/modules/extensions/models"
 	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 	"gorm.io/gorm"
 )

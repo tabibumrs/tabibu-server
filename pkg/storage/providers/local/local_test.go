@@ -12,7 +12,7 @@ import (
 
 func TestLocalStorePutGetDeleteAndURL(t *testing.T) {
 	root := t.TempDir()
-	store, err := New(root)
+	store, err := New(root, "http://localhost:8080")
 	if err != nil {
 		t.Fatalf("new local store: %v", err)
 	}
@@ -29,8 +29,9 @@ func TestLocalStorePutGetDeleteAndURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("url: %v", err)
 	}
-	if gotURL == "" || gotURL[:7] != "file://" {
-		t.Fatalf("expected file URL, got %q", gotURL)
+	wantURL := "http://localhost:8080/storage/reports/lab/result.txt"
+	if gotURL != wantURL {
+		t.Fatalf("expected %q, got %q", wantURL, gotURL)
 	}
 
 	r, err := store.Get(ctx, key)

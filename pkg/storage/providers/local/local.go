@@ -15,12 +15,18 @@ import (
 
 type store struct {
 	root string
+	// baseURL is this server's own address (e.g. "http://localhost:8080") —
+	// URL() builds links against it. Trailing slash trimmed at construction.
+	baseURL string
 }
 
 var _ storage.ObjectStore = (*store)(nil)
 
-// New returns an ObjectStore backed by the local filesystem.
-func New(root string) (storage.ObjectStore, error) {
+// New returns an ObjectStore backed by the local filesystem. baseURL is this
+// server's own externally-reachable address (config.ServerConfig.PublicBaseURL) —
+// used by URL() to build a real, fetchable link served back by cmd/server.go's
+// /storage/* route, instead of a bare filesystem path.
+func New(root, baseURL string) (storage.ObjectStore, error) {
 	if root == "" {
 		root = "./storage"
 	}
@@ -31,7 +37,7 @@ func New(root string) (storage.ObjectStore, error) {
 	if err := os.MkdirAll(absRoot, 0755); err != nil {
 		return nil, fmt.Errorf("local storage: create root: %w", err)
 	}
-	return &store{root: absRoot}, nil
+	return &store{root: absRoot, baseURL: strings.TrimSuffix(baseURL, "/")}, nil
 }
 
 func (s *store) Put(_ context.Context, key string, r io.Reader, _ int64, _ string) error {
@@ -76,12 +82,23 @@ func (s *store) Delete(_ context.Context, key string) error {
 	return nil
 }
 
+// URL returns this server's own /storage/<key> route as an absolute URL —
+// matching cfg.Storage.LocalStorageDir's own default of "./storage/", so the
+// URL path mirrors the on-disk root. Unlike minio/s3 (whose URL() returns a
+// presigned, time-limited link — ttl is honored there), local files are
+// protected by the same session auth as the rest of the API (see
+// cmd/server.go's /storage/* route) rather than by expiry, so ttl is
+// accepted but unused here — kept for interface parity, not because it does
+// anything for this provider.
 func (s *store) URL(_ context.Context, key string, _ time.Duration) (string, error) {
-	path, err := s.resolvePath(key)
-	if err != nil {
+	if _, err := s.resolvePath(key); err != nil { // reuses the existing traversal guard
 		return "", err
 	}
-	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String(), nil
+	segments := strings.Split(key, "/")
+	for i, seg := range segments {
+		segments[i] = url.PathEscape(seg)
+	}
+	return s.baseURL + "/storage/" + strings.Join(segments, "/"), nil
 }
 
 func (s *store) resolvePath(key string) (string, error) {

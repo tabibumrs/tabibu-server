@@ -11,8 +11,8 @@ import (
 
 	pinecron "github.com/BryanMwangi/pine/cron"
 	"github.com/BryanMwangi/pine/logger"
-	"github.com/tabibumrs/tabibu-server/modules/extension/models"
-	"github.com/tabibumrs/tabibu-server/modules/extension/repo"
+	"github.com/tabibumrs/tabibu-server/modules/extensions/models"
+	"github.com/tabibumrs/tabibu-server/modules/extensions/repo"
 	pkgextension "github.com/tabibumrs/tabibu-server/pkg/extension"
 	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )

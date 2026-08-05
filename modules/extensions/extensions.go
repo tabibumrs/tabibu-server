@@ -1,4 +1,4 @@
-package extension
+package extensions
 
 import (
 	"time"
@@ -6,14 +6,14 @@ import (
 	"github.com/BryanMwangi/pine"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	module "github.com/tabibumrs/tabibu-server/modules"
-	"github.com/tabibumrs/tabibu-server/modules/extension/cron"
-	"github.com/tabibumrs/tabibu-server/modules/extension/handlers"
-	extprivileges "github.com/tabibumrs/tabibu-server/modules/extension/privileges"
-	"github.com/tabibumrs/tabibu-server/modules/extension/repo"
+	"github.com/tabibumrs/tabibu-server/modules/extensions/cron"
+	"github.com/tabibumrs/tabibu-server/modules/extensions/handlers"
+	extprivileges "github.com/tabibumrs/tabibu-server/modules/extensions/privileges"
+	"github.com/tabibumrs/tabibu-server/modules/extensions/repo"
 	pkgcron "github.com/tabibumrs/tabibu-server/pkg/cron"
 	pkgextension "github.com/tabibumrs/tabibu-server/pkg/extension"
 
-	_ "github.com/tabibumrs/tabibu-server/modules/extension/privileges"
+	_ "github.com/tabibumrs/tabibu-server/modules/extensions/privileges"
 )
 
 // Service is the cross-module contract for extension data access.
@@ -48,7 +48,7 @@ func New(deps module.Deps, cfg Config, runtime pkgextension.ExtensionRuntime) *M
 	return m
 }
 
-func (m *Module) Name() string { return "extension" }
+func (m *Module) Name() string { return "extensions" }
 
 func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	h := handlers.New(m.Repository, m.auth.RBAC, m.runtime, m.auth.JWTSecret, m.runtime.ExtJWTSecret(), m.cfg.DevMode())

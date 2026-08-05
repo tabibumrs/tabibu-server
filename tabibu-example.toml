@@ -15,6 +15,10 @@ log_location   = "./logs/"
 # For cross-origin cookie auth (web frontend on a different origin) set this to
 # the frontend's exact origin — wildcards are incompatible with credentialed requests.
 allowed_origin = "*"
+# This server's own externally-reachable base URL — used to build absolute
+# links back to itself (e.g. local-storage file URLs). Leave blank to default
+# to http://localhost:<port>.
+public_base_url = ""
 
 [database]
 # driver: postgres | sqlite

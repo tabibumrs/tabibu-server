@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -25,8 +26,8 @@ import (
 	"github.com/tabibumrs/tabibu-server/modules/billing"
 	"github.com/tabibumrs/tabibu-server/modules/clinical"
 	"github.com/tabibumrs/tabibu-server/modules/concepts"
-	"github.com/tabibumrs/tabibu-server/modules/extension"
-	extensionrepo "github.com/tabibumrs/tabibu-server/modules/extension/repo"
+	"github.com/tabibumrs/tabibu-server/modules/extensions"
+	extensionrepo "github.com/tabibumrs/tabibu-server/modules/extensions/repo"
 	"github.com/tabibumrs/tabibu-server/modules/forms"
 	"github.com/tabibumrs/tabibu-server/modules/inventory"
 	"github.com/tabibumrs/tabibu-server/modules/notifications"
@@ -123,7 +124,7 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		return fmt.Errorf("server: init push sender: %w", err)
 	}
 
-	objectStore, err := newObjectStore(ctx, cfg.Storage, offlineQ, netmon)
+	objectStore, err := newObjectStore(ctx, cfg.Storage, cfg.Server.PublicBaseURL, offlineQ, netmon)
 	if err != nil {
 		return fmt.Errorf("server: init object store: %w", err)
 	}
@@ -242,6 +243,34 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		return nil
 	})
 
+	// Serves whatever the configured storage.ObjectStore holds — the route
+	// local storage's URL() points at (pkg/storage/providers/local), and
+	// generic enough to also work against minio/s3-backed keys even though
+	// those providers' own presigned URLs never need it. Gated by the same
+	// session auth as the rest of the API rather than a signed/expiring
+	// link — see local.go's URL() doc comment for the reasoning.
+	storageGroup := app.Group("/storage", deps.Auth.Middleware)
+	storageGroup.Get("/*", func(c *pine.Ctx) error {
+		key := c.Params("wildcard")
+		rc, err := objectStore.Get(c.Context(), key)
+		if err != nil {
+			return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "not found"})
+		}
+		if f, ok := rc.(*os.File); ok {
+			path := f.Name()
+			rc.Close()
+			return c.StreamFile(path)
+		}
+		defer rc.Close()
+		data, err := io.ReadAll(rc)
+		if err != nil {
+			return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": "read failed"})
+		}
+		c.Set("Content-Type", http.DetectContentType(data))
+		_, err = c.Response.Write(data)
+		return err
+	})
+
 	v1 := app.Group("/v1")
 	// /v1/api is gated by API-key auth only (no JWT required) — intended for
 	// the CLI and future SDKs. Modules opt in by implementing APIModule.
@@ -292,7 +321,7 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 			EscalationThreshold: cfg.Notifications.EscalationThreshold,
 			EscalationInterval:  cfg.Notifications.EscalationInterval,
 		}),
-		extension.New(deps, extension.Config{
+		extensions.New(deps, extensions.Config{
 			RegistryURL:       cfg.Extension.RegistryURL,
 			RegistryPublicKey: cfg.Extension.RegistryPublicKey,
 			DevPaths:          cfg.Extension.DevPaths,
@@ -420,10 +449,10 @@ func newPushSender(cfg config.PushConfig, q *offline.Queue, mon *netstatus.Monit
 	}
 }
 
-func newObjectStore(ctx context.Context, cfg config.StorageConfig, q *offline.Queue, mon *netstatus.Monitor) (storage.ObjectStore, error) {
+func newObjectStore(ctx context.Context, cfg config.StorageConfig, publicBaseURL string, q *offline.Queue, mon *netstatus.Monitor) (storage.ObjectStore, error) {
 	switch cfg.Provider {
 	case "", "local":
-		return localstore.New(cfg.LocalStorageDir)
+		return localstore.New(cfg.LocalStorageDir, publicBaseURL)
 	case "minio":
 		if cfg.Endpoint == "" {
 			return nil, fmt.Errorf("minio requires storage.endpoint")

@@ -48,6 +48,11 @@ type ServerConfig struct {
 	Port          string `mapstructure:"port"`
 	LogLocation   string `mapstructure:"log_location"`
 	AllowedOrigin string `mapstructure:"allowed_origin"`
+	// PublicBaseURL is this server's own externally-reachable base URL, e.g.
+	// "https://tabibu.example.org" — used to build absolute links back to
+	// itself (today: local-storage file URLs). Defaults to
+	// "http://localhost:<port>" when left blank — see Load() below.
+	PublicBaseURL string `mapstructure:"public_base_url"`
 	Dev           bool   `mapstructure:"-"` // set from the --dev CLI flag, never from the config file
 }
 
@@ -223,6 +228,7 @@ func Load(cfgFile string, dev bool) *Config {
 	v.SetDefault("server.port", "8080")
 	v.SetDefault("server.log_location", "./logs/")
 	v.SetDefault("server.allowed_origin", "*")
+	v.SetDefault("server.public_base_url", "")
 	v.SetDefault("database.driver", "postgres")
 	v.SetDefault("database.sqlite_path", "./tabibu.db")
 	v.SetDefault("auth.jwt_secret", "dev-insecure-jwt-secret-change-me")
@@ -257,6 +263,12 @@ func Load(cfgFile string, dev bool) *Config {
 		panic("config: failed to unmarshal: " + err.Error())
 	}
 	cfg.Server.Dev = dev
+	if cfg.Server.PublicBaseURL == "" {
+		// Always populated by the time any caller reads it (today: local
+		// object storage's URL()) — reflects whatever server.port actually
+		// resolved to, so it can never go stale relative to a port override.
+		cfg.Server.PublicBaseURL = "http://localhost:" + cfg.Server.Port
+	}
 
 	// Convert integer hour/second fields to time.Duration
 	cfg.Auth.TokenTTL = time.Duration(cfg.Auth.TokenTTLHours) * time.Hour
