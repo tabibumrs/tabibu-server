@@ -83,8 +83,7 @@ type SMSConfig struct {
 }
 
 type PushConfig struct {
-	Provider        string `mapstructure:"provider"`
-	ExpoAccessToken string `mapstructure:"expo_access_token"`
+	Provider string `mapstructure:"provider"`
 }
 
 type StorageConfig struct {
@@ -212,7 +211,6 @@ func Load(cfgFile string, dev bool) *Config {
 		"sms.twilio_auth_token":                    "TWILIO_AUTH_TOKEN",
 		"sms.twilio_from":                          "TWILIO_FROM",
 		"push.provider":                            "PUSH_PROVIDER",
-		"push.expo_access_token":                   "EXPO_ACCESS_TOKEN",
 		"offline.max_retries":                      "OFFLINE_MAX_RETRIES",
 		"offline.retry_interval_seconds":           "OFFLINE_RETRY_INTERVAL",
 		"notifications.escalation_threshold_hours": "NOTIFICATIONS_ESCALATION_THRESHOLD_HOURS",

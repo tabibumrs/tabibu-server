@@ -416,13 +416,13 @@ func newEmailSender(ctx context.Context, cfg config.EmailConfig, q *offline.Queu
 	case "", "disabled", "none":
 		return nil, nil
 	case "postal":
-		if cfg.PostalURL == "" || cfg.PostalAPIKey == "" {
-			return nil, fmt.Errorf("postal requires email.postal_url and POSTAL_API_KEY")
+		if cfg.PostalURL == "" || cfg.PostalAPIKey == "" || cfg.From == "" {
+			return nil, fmt.Errorf("postal requires email.postal_url, email.postal_api_key, and email.from")
 		}
 		return postal.New(cfg.PostalURL, cfg.PostalAPIKey, cfg.From, q, mon), nil
 	case "ses":
-		if cfg.From == "" {
-			return nil, fmt.Errorf("ses requires email.from")
+		if cfg.SESAccessKey == "" || cfg.SESSecretKey == "" || cfg.SESRegion == "" || cfg.From == "" {
+			return nil, fmt.Errorf("ses requires email.ses_access_key, email.ses_secret_key, and email.ses_region")
 		}
 		return notifySES.New(ctx, cfg.SESRegion, cfg.From, cfg.SESAccessKey, cfg.SESSecretKey, q, mon)
 	default:
@@ -435,8 +435,8 @@ func newSMSSender(cfg config.SMSConfig, q *offline.Queue, mon *netstatus.Monitor
 	case "", "disabled", "none":
 		return nil, nil
 	case "twilio":
-		if cfg.TwilioAccountSID == "" || cfg.TwilioAuthToken == "" {
-			return nil, fmt.Errorf("twilio requires TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN")
+		if cfg.TwilioAccountSID == "" || cfg.TwilioAuthToken == "" || cfg.TwilioFrom == "" {
+			return nil, fmt.Errorf("twilio requires email.twilio_account_sid, email.twilio_auth_token, and email.twilio_from")
 		}
 		return twilio.New(cfg.TwilioAccountSID, cfg.TwilioAuthToken, cfg.TwilioFrom, q, mon), nil
 	default:
@@ -458,13 +458,13 @@ func newObjectStore(ctx context.Context, cfg config.StorageConfig, publicBaseURL
 	case "", "local":
 		return localstore.New(cfg.LocalStorageDir, publicBaseURL)
 	case "minio":
-		if cfg.Endpoint == "" {
-			return nil, fmt.Errorf("minio requires storage.endpoint")
+		if cfg.Endpoint == "" || cfg.AccessKey == "" || cfg.SecretKey == "" || cfg.Bucket == "" {
+			return nil, fmt.Errorf("minio requires storage.endpoint, storage.access_key, storage.secret_key, and storage.bucket")
 		}
 		return miniostore.New(cfg.Endpoint, cfg.AccessKey, cfg.SecretKey, cfg.Bucket, cfg.UseSSL, cfg.CDNBaseURL, q, mon, cfg.LocalStorageDir)
 	case "s3":
-		if cfg.Bucket == "" {
-			return nil, fmt.Errorf("s3 requires storage.bucket")
+		if cfg.Bucket == "" || cfg.Region == "" || cfg.AccessKey == "" || cfg.SecretKey == "" {
+			return nil, fmt.Errorf("s3 requires storage.bucket, storage.region, storage.access_key, and storage.secret_key")
 		}
 		return s3store.New(ctx, cfg.Region, cfg.Bucket, cfg.AccessKey, cfg.SecretKey, cfg.CDNBaseURL, q, mon, cfg.LocalStorageDir)
 	default:
