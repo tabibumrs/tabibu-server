@@ -48,10 +48,6 @@ type ServerConfig struct {
 	Port          string `mapstructure:"port"`
 	LogLocation   string `mapstructure:"log_location"`
 	AllowedOrigin string `mapstructure:"allowed_origin"`
-	// PublicBaseURL is this server's own externally-reachable base URL, e.g.
-	// "https://tabibu.example.org" — used to build absolute links back to
-	// itself (today: local-storage file URLs). Defaults to
-	// "http://localhost:<port>" when left blank — see Load() below.
 	PublicBaseURL string `mapstructure:"public_base_url"`
 	Dev           bool   `mapstructure:"-"` // set from the --dev CLI flag, never from the config file
 }
@@ -101,6 +97,7 @@ type StorageConfig struct {
 	UseSSL          bool   `mapstructure:"use_ssl"`
 	Region          string `mapstructure:"region"`
 	MaxUploadSize   int    `mapstructure:"max_upload_bytes"`
+	CDNBaseURL      string `mapstructure:"cdn_base_url"`
 }
 
 type BrokerConfig struct {
@@ -199,6 +196,7 @@ func Load(cfgFile string, dev bool) *Config {
 		"storage.use_ssl":                          "STORAGE_USE_SSL",
 		"storage.region":                           "STORAGE_REGION",
 		"storage.max_upload_bytes":                 "STORAGE_MAX_UPLOAD_SIZE",
+		"storage.cdn_base_url":                     "STORAGE_CDN_URL",
 		"broker.provider":                          "BROKER_PROVIDER",
 		"broker.url":                               "BROKER_URL",
 		"broker.max_retries":                       "BROKER_MAX_RETRIES",
@@ -240,6 +238,7 @@ func Load(cfgFile string, dev bool) *Config {
 	v.SetDefault("storage.use_ssl", false)
 	v.SetDefault("storage.region", "")
 	v.SetDefault("storage.max_upload_bytes", 1024*1024*10) // 10 MB
+	v.SetDefault("storage.cdn_base_url", "")
 	v.SetDefault("broker.provider", "sqlite")
 	v.SetDefault("broker.url", "")
 	v.SetDefault("broker.max_retries", 5)

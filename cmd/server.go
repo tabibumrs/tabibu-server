@@ -4,10 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -243,33 +244,36 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		return nil
 	})
 
-	// Serves whatever the configured storage.ObjectStore holds — the route
-	// local storage's URL() points at (pkg/storage/providers/local), and
-	// generic enough to also work against minio/s3-backed keys even though
-	// those providers' own presigned URLs never need it. Gated by the same
-	// session auth as the rest of the API rather than a signed/expiring
-	// link — see local.go's URL() doc comment for the reasoning.
-	storageGroup := app.Group("/storage", deps.Auth.Middleware)
-	storageGroup.Get("/*", func(c *pine.Ctx) error {
-		key := c.Params("wildcard")
-		rc, err := objectStore.Get(c.Context(), key)
-		if err != nil {
-			return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "not found"})
-		}
-		if f, ok := rc.(*os.File); ok {
+	// Serves local storage's files back — the route local.go's URL() points
+	// at (pkg/storage/providers/local). Only registered when local is
+	// actually the configured provider: minio/s3 never need it, since their
+	// own URL() already returns a presigned link straight to the provider,
+	// so registering it unconditionally would be dead surface area for
+	// every non-local deployment. Gated by the same session auth as the
+	// rest of the API rather than a signed/expiring link — see local.go's
+	// URL() doc comment for the reasoning.
+	if cfg.Storage.Provider == "" || cfg.Storage.Provider == "local" {
+		storageGroup := app.Group("/storage", deps.Auth.Middleware)
+		storageGroup.Get("/*", func(c *pine.Ctx) error {
+			decoded, err := url.QueryUnescape(c.Request.URL.Path)
+			if err != nil {
+				return c.Status(http.StatusBadRequest).JSON(map[string]string{"error": "invalid path"})
+			}
+			key := strings.TrimPrefix(decoded, "/storage/")
+			rc, err := objectStore.Get(c.Context(), key)
+			if err != nil {
+				return c.Status(http.StatusNotFound).JSON(map[string]string{"error": "not found"})
+			}
+			f, ok := rc.(*os.File)
+			if !ok {
+				rc.Close()
+				return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": "unexpected object type"})
+			}
 			path := f.Name()
 			rc.Close()
 			return c.StreamFile(path)
-		}
-		defer rc.Close()
-		data, err := io.ReadAll(rc)
-		if err != nil {
-			return c.Status(http.StatusInternalServerError).JSON(map[string]string{"error": "read failed"})
-		}
-		c.Set("Content-Type", http.DetectContentType(data))
-		_, err = c.Response.Write(data)
-		return err
-	})
+		})
+	}
 
 	v1 := app.Group("/v1")
 	// /v1/api is gated by API-key auth only (no JWT required) — intended for
@@ -457,12 +461,12 @@ func newObjectStore(ctx context.Context, cfg config.StorageConfig, publicBaseURL
 		if cfg.Endpoint == "" {
 			return nil, fmt.Errorf("minio requires storage.endpoint")
 		}
-		return miniostore.New(cfg.Endpoint, cfg.AccessKey, cfg.SecretKey, cfg.Bucket, cfg.UseSSL, q, mon, cfg.LocalStorageDir)
+		return miniostore.New(cfg.Endpoint, cfg.AccessKey, cfg.SecretKey, cfg.Bucket, cfg.UseSSL, cfg.CDNBaseURL, q, mon, cfg.LocalStorageDir)
 	case "s3":
 		if cfg.Bucket == "" {
 			return nil, fmt.Errorf("s3 requires storage.bucket")
 		}
-		return s3store.New(ctx, cfg.Region, cfg.Bucket, cfg.AccessKey, cfg.SecretKey, q, mon, cfg.LocalStorageDir)
+		return s3store.New(ctx, cfg.Region, cfg.Bucket, cfg.AccessKey, cfg.SecretKey, cfg.CDNBaseURL, q, mon, cfg.LocalStorageDir)
 	default:
 		return nil, fmt.Errorf("unknown storage provider %q", cfg.Provider)
 	}

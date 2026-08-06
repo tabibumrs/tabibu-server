@@ -13,12 +13,16 @@ import (
 	"github.com/tabibumrs/tabibu-server/pkg/netstatus"
 	"github.com/tabibumrs/tabibu-server/pkg/offline"
 	"github.com/tabibumrs/tabibu-server/pkg/storage"
+	"github.com/tabibumrs/tabibu-server/utils"
 )
 
 type store struct {
 	client  *s3.Client
 	presign *s3.PresignClient
 	bucket  string
+	// cdnBaseURL, when set, makes URL() return a CDN link instead of a
+	// presigned one — see New's doc comment.
+	cdnBaseURL string
 }
 
 var _ storage.ObjectStore = (*store)(nil)
@@ -26,8 +30,14 @@ var _ storage.ObjectStore = (*store)(nil)
 // New returns an ObjectStore backed by AWS S3. If accessKey and secretKey are
 // both non-empty, static credentials are used; otherwise the default AWS chain
 // applies. If q, mon, and tempDir are provided the store is wrapped in an offline
-// queue that buffers uploads locally when connectivity is lost.
-func New(ctx context.Context, region, bucket, accessKey, secretKey string, q *offline.Queue, mon *netstatus.Monitor, tempDir string) (storage.ObjectStore, error) {
+// queue that buffers uploads locally when connectivity is lost. cdnBaseURL is
+// optional (config.StorageConfig.CDNBaseURL) — when set, URL() returns a link
+// against it instead of presigning; leave blank to keep presigned URLs.
+func New(ctx context.Context, region, bucket, accessKey, secretKey, cdnBaseURL string, q *offline.Queue, mon *netstatus.Monitor, tempDir string) (storage.ObjectStore, error) {
+	if cdnBaseURL != "" && !utils.IsValidHTTPURL(cdnBaseURL) {
+		return nil, fmt.Errorf("s3: cdn_base_url %q is not a valid http(s) URL", cdnBaseURL)
+	}
+
 	opts := []func(*awsconfig.LoadOptions) error{
 		awsconfig.WithRegion(region),
 	}
@@ -44,9 +54,10 @@ func New(ctx context.Context, region, bucket, accessKey, secretKey string, q *of
 
 	client := s3.NewFromConfig(cfg)
 	s := &store{
-		client:  client,
-		presign: s3.NewPresignClient(client),
-		bucket:  bucket,
+		client:     client,
+		presign:    s3.NewPresignClient(client),
+		bucket:     bucket,
+		cdnBaseURL: cdnBaseURL,
 	}
 	if q != nil && mon != nil {
 		return offline.NewStoreQueue(q, s, mon, tempDir), nil
@@ -91,6 +102,9 @@ func (s *store) Delete(ctx context.Context, key string) error {
 }
 
 func (s *store) URL(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	if s.cdnBaseURL != "" {
+		return storage.BuildURL(s.cdnBaseURL, key), nil
+	}
 	req, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{
 		Bucket: &s.bucket,
 		Key:    &key,

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,11 +93,7 @@ func (s *store) URL(_ context.Context, key string, _ time.Duration) (string, err
 	if _, err := s.resolvePath(key); err != nil { // reuses the existing traversal guard
 		return "", err
 	}
-	segments := strings.Split(key, "/")
-	for i, seg := range segments {
-		segments[i] = url.PathEscape(seg)
-	}
-	return s.baseURL + "/storage/" + strings.Join(segments, "/"), nil
+	return storage.BuildURL(s.baseURL+"/storage", key), nil
 }
 
 func (s *store) resolvePath(key string) (string, error) {
