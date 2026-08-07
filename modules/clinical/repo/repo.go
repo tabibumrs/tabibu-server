@@ -9,12 +9,14 @@ import (
 	"github.com/tabibumrs/tabibu-server/modules/concepts"
 	"github.com/tabibumrs/tabibu-server/modules/visits"
 	"github.com/tabibumrs/tabibu-server/pkg/auth"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 	"gorm.io/gorm"
 )
 
 type Repository interface {
 	RecordVitals(ctx context.Context, claims auth.Claims, encounterID int64, req models.RecordVitalsRequest) (models.VitalsResult, error)
 	GetVitals(ctx context.Context, encounterID int64) (models.VitalsResult, error)
+	ListVitals(ctx context.Context, filters models.ListVitalsFilters, p listquery.Params) (listquery.Page[models.PatientVitalsEntry], error)
 }
 
 // ErrEncounterNotFound is returned by RecordVitals/GetVitals when the target

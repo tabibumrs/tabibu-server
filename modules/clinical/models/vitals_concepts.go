@@ -1,5 +1,11 @@
 package models
 
+import (
+	"time"
+
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
+)
+
 // ConceptUUIDVitalSignsSet is the one hardcoded concept reference this
 // feature needs — the "Vital Signs" ConvSet (a real, globally-recognized
 // CIEL concept, seeded by migration 000010). Every individual vital inside
@@ -43,4 +49,36 @@ type VitalsResult struct {
 	ObsGroupID int64      `json:"obs_group_id"`
 	Comment    *string    `json:"comment,omitempty"`
 	Vitals     []VitalObs `json:"vitals"`
+}
+
+// PatientVitalsEntry is one row in ListVitals' response — VitalsResult plus
+// the timestamp/encounter/patient context a bare VitalsResult doesn't carry.
+// GetVitals returns exactly one already-known encounter's vitals, so it
+// never needed these; a patient-wide list does, to tell entries apart and
+// order them.
+type PatientVitalsEntry struct {
+	ObsGroupID  int64      `json:"obs_group_id"`
+	PatientID   string     `json:"patient_id"`
+	EncounterID *int64     `json:"encounter_id,omitempty"`
+	ObsDatetime time.Time  `json:"obs_datetime"`
+	Comment     *string    `json:"comment,omitempty"`
+	Vitals      []VitalObs `json:"vitals"`
+}
+
+var VitalsSortOptions = []listquery.SortOption{
+	{Field: "obs_datetime", Type: listquery.FieldTypeDate, Label: "Recorded at"},
+}
+
+// ListVitalsFilters is ListVitals' filter set — kept next to the sibling
+// ListVitalsFilterOptions declaration so a new Where(...) clause in
+// repo.listVitalsQuery has an obvious local reminder to update it too.
+// PatientID alone covers "list vitals for a patient" — the case the
+// frontend actually needs; other filters (e.g. EncounterID) can be added
+// here later the same way, without a redesign.
+type ListVitalsFilters struct {
+	PatientID string
+}
+
+var ListVitalsFilterOptions = []listquery.FilterOption{
+	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Filter by patient id"},
 }

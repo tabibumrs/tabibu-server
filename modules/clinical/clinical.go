@@ -48,6 +48,9 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	read := v1.Group("/encounters", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
 	read.Get("/:id/vitals", h.GetVitals)
+
+	vitals := v1.Group("/vitals", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
+	vitals.Get("/", h.ListVitals) // ?patient_id= — see ListVitalsFilters
 }
 
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
@@ -55,4 +58,6 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g := v1api.Group("/encounters")
 	g.Post("/:id/vitals", h.RecordVitals)
 	g.Get("/:id/vitals", h.GetVitals)
+
+	v1api.Group("/vitals").Get("/", h.ListVitals)
 }

@@ -56,9 +56,9 @@ func (r *Repo) ListVisits(ctx context.Context, filters models.ListVisitsFilters,
 	// cleanly. resolvedPatientIDs stays nil (no additional filter) when
 	// neither PatientQuery nor PatientIdentifier was set.
 	var resolvedPatientIDs []string
-	if filters.PatientQuery != "" || filters.PatientIdentifier != "" {
+	if filters.Query != "" || filters.PatientIdentifier != "" {
 		ids, err := r.patients.FindPatientIDs(ctx, patientsmodels.ListFilters{
-			Query:          filters.PatientQuery,
+			Query:          filters.Query,
 			Identifier:     filters.PatientIdentifier,
 			IdentifierType: filters.PatientIdentifierType,
 		})

@@ -35,8 +35,8 @@ func (h *Handler) ListVisits(c *pine.Ctx) error {
 	}
 
 	filters := models.ListVisitsFilters{
+		Query:                 c.Query("query"),
 		PatientID:             c.Query("patient_id"),
-		PatientQuery:          c.Query("patient_query"),
 		PatientIdentifier:     c.Query("patient_identifier"),
 		PatientIdentifierType: c.Query("patient_identifier_type"),
 		VisitTypeName:         c.Query("visit_type"),

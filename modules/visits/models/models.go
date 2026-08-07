@@ -41,8 +41,8 @@ var VisitSortOptions = []listquery.SortOption{
 // PatientIdentifier(Type) are resolved via patients.Service.FindPatientIDs
 // rather than a raw join from this module.
 type ListVisitsFilters struct {
+	Query                 string
 	PatientID             string
-	PatientQuery          string
 	PatientIdentifier     string
 	PatientIdentifierType string
 	VisitTypeID           int
@@ -53,8 +53,8 @@ type ListVisitsFilters struct {
 }
 
 var ListVisitsFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by patient name or phone"},
 	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Exact patient id"},
-	{Field: "patient_query", Type: listquery.FieldTypeString, Label: "Search by patient name or phone"},
 	{Field: "patient_identifier", Type: listquery.FieldTypeString, Label: "Search by patient identifier number"},
 	{Field: "patient_identifier_type", Type: listquery.FieldTypeString, Label: "Filter patient_identifier search by type (e.g. National ID, Passport, Birth Certificate)"},
 	{Field: "visit_type_id", Type: listquery.FieldTypeInt, Label: "Filter by visit type id"},
