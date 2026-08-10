@@ -20,7 +20,7 @@ demographics. register creates the underlying person and the patient
 record together in one call; use tabibu persons create instead only if
 you want a bare demographic record with no patient role attached.`,
 	}
-	cmd.AddCommand(patientsRegisterCmd(), patientsListCmd(), patientsGetCmd(), patientsUpdateCmd())
+	cmd.AddCommand(patientsRegisterCmd(), patientsListCmd(), patientsGetCmd(), patientsUpdateCmd(), queueCmd())
 	return cmd
 }
 

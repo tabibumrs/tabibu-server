@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -87,16 +88,33 @@ func (h *Handler) UpdateQueueEntry(c *pine.Ctx) error {
 	return c.JSON(listquery.NewData(entry))
 }
 
+// ListQueueEntries handles GET /patients/queue — serves both "everyone
+// currently queued" (no filters) and "one patient's own queue history"
+// (?patient_id=), the same "one flat list route, patient_id as an optional
+// filter" shape as clinical's ListVitals.
 func (h *Handler) ListQueueEntries(c *pine.Ctx) error {
-	id := c.Params("id")
-	if id == "" {
-		return h.Error(c, apierr.CodeIDRequired)
-	}
 	p, err := listquery.ParseParams(c, []string{"created_at"}, "created_at", listquery.OrderDesc)
 	if err != nil {
 		return err
 	}
-	page, err := h.repo.ListQueueEntriesForPatient(c.Context(), id, p)
+
+	filters := models.ListQueueFilters{PatientID: c.Query("patient_id")}
+	if v := c.Query("department_id"); v != "" {
+		if n, err := listquery.ParseUintQuery(v); err == nil {
+			filters.DepartmentID = int64(n)
+		}
+	}
+	if v := c.Query("priority"); v != "" {
+		pr := enums.TriagePriority(v)
+		switch pr {
+		case enums.TriagePriorityEmergency, enums.TriagePriorityUrgent, enums.TriagePriorityNotUrgent:
+			filters.Priority = pr
+		default:
+			return apierr.Respond(c, http.StatusBadRequest, string(apierr.CodeInvalidRequest), fmt.Sprintf("invalid priority %q", v))
+		}
+	}
+
+	page, err := h.repo.ListQueueEntries(c.Context(), filters, p)
 	if err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}

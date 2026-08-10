@@ -70,11 +70,24 @@ func (r *Repo) UpdateQueueEntry(ctx context.Context, id int64, req models.Update
 	return existing, nil
 }
 
-// ListQueueEntriesForPatient — patient_queues has no voided/retired column
-// ("no audit columns" per CreateQueueEntry's own doc comment), so there's no
-// soft-delete filter to apply here, pagination/sort only.
-func (r *Repo) ListQueueEntriesForPatient(ctx context.Context, patientID string, p listquery.Params) (listquery.Page[models.PatientQueue], error) {
-	base := r.db.WithContext(ctx).Model(&models.PatientQueue{}).Where("patient_id = ?", patientID)
+// ListQueueEntries — patient_queues has no voided/retired column ("no audit
+// columns" per CreateQueueEntry's own doc comment), so there's no
+// soft-delete filter to apply here, pagination/sort only. filters.PatientID
+// is what lets one method serve both "one patient's own queue history"
+// (GET /patients/:id/queue) and "everyone currently queued"
+// (GET /patients/queue, unfiltered) — same "patient_id as an optional
+// filter" shape as clinical's ListVitals.
+func (r *Repo) ListQueueEntries(ctx context.Context, filters models.ListQueueFilters, p listquery.Params) (listquery.Page[models.PatientQueue], error) {
+	base := r.db.WithContext(ctx).Model(&models.PatientQueue{})
+	if filters.PatientID != "" {
+		base = base.Where("patient_id = ?", filters.PatientID)
+	}
+	if filters.DepartmentID != 0 {
+		base = base.Where("department_id = ?", filters.DepartmentID)
+	}
+	if filters.Priority != "" {
+		base = base.Where("priority = ?", filters.Priority)
+	}
 
 	var total int64
 	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
@@ -90,5 +103,5 @@ func (r *Repo) ListQueueEntriesForPatient(ctx context.Context, patientID string,
 	if err != nil {
 		return listquery.Page[models.PatientQueue]{}, fmt.Errorf("patients: list queue entries: %w", err)
 	}
-	return listquery.NewPage(entries, total, p, models.PatientQueueSortOptions, nil), nil
+	return listquery.NewPage(entries, total, p, models.PatientQueueSortOptions, models.ListQueueFilterOptions), nil
 }

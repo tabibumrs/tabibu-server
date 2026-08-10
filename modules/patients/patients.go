@@ -72,20 +72,20 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	readGroup := v1.Group("/patients", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ViewPatients))
 	readGroup.Get("/", h.ListPatients)
-	readGroup.Get("/:id", h.GetPatient)
 	readGroup.Get("/identifier-types", h.ListIdentifierTypes) // before /:id — literal path must win over the wildcard
+	readGroup.Get("/queue", h.ListQueueEntries)               // before /:id — literal path must win over the wildcard
+	readGroup.Get("/:id", h.GetPatient)
 	readGroup.Get("/:id/identifiers", h.ListIdentifiers)
-	readGroup.Get("/:id/queue", h.ListQueueEntries)
 }
 
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	h := handlers.New(m.Repository, m.messaging, m.auth.RBAC)
 	g := v1api.Group("/patients")
 	g.Get("/", h.ListPatients)
-	g.Get("/:id", h.GetPatient)
 	g.Get("/identifier-types", h.ListIdentifierTypes) // before /:id — literal path must win over the wildcard
+	g.Get("/queue", h.ListQueueEntries)               // before /:id — literal path must win over the wildcard
+	g.Get("/:id", h.GetPatient)
 	g.Get("/:id/identifiers", h.ListIdentifiers)
-	g.Get("/:id/queue", h.ListQueueEntries)
 	g.Post("/", h.RegisterPatient)
 	g.Post("/:id/identifiers", h.CreateIdentifier)
 	g.Put("/:id/identifiers/:identifierId", h.UpdateIdentifier)

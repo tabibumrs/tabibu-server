@@ -86,11 +86,13 @@ type CreateEncounterRequest struct {
 // unchanged. If VisitTypeID changes, CareSetting is re-derived from the
 // newly-resolved visit type, same as CreateVisit does at creation time —
 // a visit re-typed from Outpatient to Inpatient shouldn't keep its old
-// care_setting.
+// care_setting. Status, when set, is only ever honored as an active→closed
+// transition — see Repo.UpdateVisit.
 type UpdateVisitRequest struct {
 	VisitTypeID  *int
 	DepartmentID *int64
 	PaymentType  *enums.PaymentType
+	Status       *enums.VisitStatus
 }
 
 // UpdateEncounterRequest carries a partial update — nil fields are left
@@ -152,6 +154,30 @@ type Encounter struct {
 }
 
 func (Encounter) TableName() string { return "encounters" }
+
+var EncounterSortOptions = []listquery.SortOption{
+	{Field: "encounter_datetime", Type: listquery.FieldTypeDate, Label: "Encounter date/time"},
+}
+
+// ListEncountersFilters — PatientID alone covers "list encounters for a
+// patient" (see Encounter's own PatientID doc comment for why no join is
+// needed). Kept next to ListEncountersFilterOptions so a new Where(...) in
+// repo.listEncountersQuery has an obvious local reminder to update it too.
+type ListEncountersFilters struct {
+	PatientID       string
+	VisitID         int64
+	EncounterTypeID int
+	DepartmentID    int64
+	Status          enums.EncounterStatus
+}
+
+var ListEncountersFilterOptions = []listquery.FilterOption{
+	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Exact patient id"},
+	{Field: "visit_id", Type: listquery.FieldTypeInt, Label: "Filter by visit id"},
+	{Field: "encounter_type_id", Type: listquery.FieldTypeInt, Label: "Filter by encounter type id"},
+	{Field: "department_id", Type: listquery.FieldTypeInt, Label: "Filter by department id"},
+	{Field: "status", Type: listquery.FieldTypeEnum, EnumName: "encounter_status", Label: "Filter by encounter status"},
+}
 
 type EncounterType struct {
 	ID          int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`

@@ -16,6 +16,7 @@ type updateVisitRequest struct {
 	VisitTypeID  *int    `json:"visit_type_id"`
 	DepartmentID *int64  `json:"department_id"`
 	PaymentType  *string `json:"payment_type"`
+	Status       *string `json:"status"`
 }
 
 // UpdateVisit handles PUT /visits/:id.
@@ -38,6 +39,10 @@ func (h *Handler) UpdateVisit(c *pine.Ctx) error {
 		pt := enums.PaymentType(*req.PaymentType)
 		updateReq.PaymentType = &pt
 	}
+	if req.Status != nil {
+		st := enums.VisitStatus(*req.Status)
+		updateReq.Status = &st
+	}
 
 	visit, err := h.repo.UpdateVisit(c.Context(), id, updateReq)
 	if err != nil {
@@ -46,6 +51,8 @@ func (h *Handler) UpdateVisit(c *pine.Ctx) error {
 			return h.Error(c, apierr.CodeVisitTypeNotFound)
 		case errors.Is(err, repo.ErrVisitNotFound):
 			return h.Error(c, apierr.CodeVisitNotFound)
+		case errors.Is(err, repo.ErrVisitNotActive):
+			return h.Error(c, apierr.CodeVisitNotActive)
 		default:
 			return h.Error(c, apierr.CodeInternal, err)
 		}

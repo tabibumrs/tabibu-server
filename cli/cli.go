@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -409,6 +410,16 @@ func IsURL(s string) bool {
 // stdout, same as if --output had never been passed. A valid .json path
 // that fails to write (bad directory, permissions, ...) is a real error,
 // returned normally — that's an environment problem, not a naming mistake.
+//
+// If the caller also passed --raw alongside exactly one --extract key that
+// resolves to a scalar (string/number/bool), the value is printed bare — no
+// quotes, no trailing newline, no indentation — and everything below
+// (indenting, --output) is skipped. This is for command substitution:
+// $(tabibu ... --extract data[0].id --raw) drops straight into another
+// command's flag with no need to strip JSON quoting by hand. --raw is a
+// silent no-op (falls through to the normal path) for a compound
+// (object/array) result, multiple --extract keys, or no --extract at all —
+// there's no single scalar to print bare in those cases.
 func PrintJSON(cmd *cobra.Command, resp *http.Response) error {
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
@@ -422,12 +433,27 @@ func PrintJSON(cmd *cobra.Command, resp *http.Response) error {
 		return fmt.Errorf("request failed (%d)", resp.StatusCode)
 	}
 
-	if keys, _ := cmd.Root().PersistentFlags().GetStringSlice("extract"); len(keys) > 0 {
+	keys, _ := cmd.Root().PersistentFlags().GetStringSlice("extract")
+	if len(keys) > 0 {
 		extracted, err := extractKeys(body, keys)
 		if err != nil {
 			return err
 		}
 		body = extracted
+	}
+
+	if raw, _ := cmd.Root().PersistentFlags().GetBool("raw"); raw && len(keys) == 1 {
+		var v any
+		if err := json.Unmarshal(body, &v); err == nil {
+			switch s := v.(type) {
+			case string:
+				fmt.Fprint(cmd.OutOrStdout(), s)
+				return nil
+			case float64, bool, nil:
+				fmt.Fprint(cmd.OutOrStdout(), string(body))
+				return nil
+			}
+		}
 	}
 
 	var buf bytes.Buffer
@@ -489,28 +515,87 @@ func extractKeys(body []byte, keys []string) ([]byte, error) {
 	return json.Marshal(out)
 }
 
-// extractPath walks root through path's dot-separated segments. A segment
-// that parses as a non-negative integer indexes into a JSON array; anything
-// else is looked up as an object key. Errors out the moment a segment can't
-// be resolved, naming the exact segment that failed.
+// bracketIndexRe matches one "[N]" array-index suffix within a path segment
+// — e.g. the "[0]" in "data[0]" or the two groups in "data[0][1]".
+var bracketIndexRe = regexp.MustCompile(`\[(\d+)\]`)
+
+// splitSegment splits one dot-separated path segment into its leading key
+// (e.g. "data" from "data[0]"; empty if the segment is only brackets, e.g. a
+// hypothetical "[0]" segment) and zero or more trailing array indices (e.g.
+// []int{0} from "data[0]", []int{0, 1} from "data[0][1]"). A segment with no
+// brackets at all (e.g. "data" or a bare "0") returns it unchanged as key
+// with no indices — extractPath below still treats a bare-numeric key as an
+// array index when the current value is an array, so the older dot-only
+// form (--extract data.0.id) keeps working unchanged alongside the new
+// bracket form (--extract data[0].id).
+func splitSegment(seg string) (key string, indices []int, err error) {
+	key = seg
+	if i := strings.IndexByte(seg, '['); i >= 0 {
+		key = seg[:i]
+		bracketPart := seg[i:]
+		matches := bracketIndexRe.FindAllStringSubmatch(bracketPart, -1)
+		// Anything left after stripping every valid "[N]" group is malformed
+		// input (e.g. "data[abc]", "data[0", "data[0]x") — reject it instead
+		// of silently ignoring the garbage.
+		if len(matches) == 0 || bracketIndexRe.ReplaceAllString(bracketPart, "") != "" {
+			return "", nil, fmt.Errorf("malformed array index in %q", seg)
+		}
+		for _, m := range matches {
+			n, _ := strconv.Atoi(m[1]) // regex guarantees \d+, Atoi can't fail
+			indices = append(indices, n)
+		}
+	}
+	return key, indices, nil
+}
+
+// extractPath walks root through path's dot-separated segments. Each
+// segment may name an object key ("data"), a bracketed array index
+// ("data[0]", "[0][1]" for a nested array), or both mixed with the older
+// bare-numeric form ("data.0" indexes an array the same as "data[0]").
+// Every array index is bounds-checked against the array's actual length
+// before use. Errors out the moment a segment can't be resolved, naming the
+// exact segment/index that failed.
 func extractPath(root any, path string) (any, error) {
 	cur := root
-	for _, seg := range strings.Split(path, ".") {
-		switch v := cur.(type) {
-		case map[string]any:
-			next, ok := v[seg]
+	for seg := range strings.SplitSeq(path, ".") {
+		key, indices, err := splitSegment(seg)
+		if err != nil {
+			return nil, fmt.Errorf("--extract %q: %w", path, err)
+		}
+
+		if key != "" {
+			switch v := cur.(type) {
+			case map[string]any:
+				next, ok := v[key]
+				if !ok {
+					return nil, fmt.Errorf("--extract %q: key %q not found", path, key)
+				}
+				cur = next
+			case []any:
+				// Bare-numeric key against an array — the pre-bracket-syntax
+				// form (--extract data.0.id) still works.
+				i, convErr := strconv.Atoi(key)
+				if convErr != nil {
+					return nil, fmt.Errorf("--extract %q: can't look up key %q — value is an array, not an object", path, key)
+				}
+				if i < 0 || i >= len(v) {
+					return nil, fmt.Errorf("--extract %q: index %d out of bounds for %d-element array", path, i, len(v))
+				}
+				cur = v[i]
+			default:
+				return nil, fmt.Errorf("--extract %q: can't descend into %q — not an object or array", path, key)
+			}
+		}
+
+		for _, idx := range indices {
+			arr, ok := cur.([]any)
 			if !ok {
-				return nil, fmt.Errorf("--extract %q: key %q not found", path, seg)
+				return nil, fmt.Errorf("--extract %q: can't apply index %d in %q — not an array", path, idx, seg)
 			}
-			cur = next
-		case []any:
-			i, err := strconv.Atoi(seg)
-			if err != nil || i < 0 || i >= len(v) {
-				return nil, fmt.Errorf("--extract %q: %q is not a valid index into a %d-element array", path, seg, len(v))
+			if idx < 0 || idx >= len(arr) {
+				return nil, fmt.Errorf("--extract %q: index %d out of bounds for %d-element array", path, idx, len(arr))
 			}
-			cur = v[i]
-		default:
-			return nil, fmt.Errorf("--extract %q: can't descend into %q — not an object or array", path, seg)
+			cur = arr[idx]
 		}
 	}
 	return cur, nil

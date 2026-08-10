@@ -20,7 +20,7 @@ func Cmd() *cobra.Command {
 patient's visits by name or ID number" is --patient-query/--patient-identifier,
 and every filter combines freely.`,
 	}
-	cmd.AddCommand(visitsListCmd(), visitsGetCmd(), visitsTypesCmd(), encounterTypesCmd())
+	cmd.AddCommand(visitsListCmd(), visitsGetCmd(), visitsTypesCmd(), encounterTypesCmd(), encountersCmd())
 	return cmd
 }
 

@@ -30,6 +30,8 @@ func (h *Handler) CreateVisit(c *pine.Ctx) error {
 			return h.Error(c, apierr.CodePatientNotFound)
 		case errors.Is(err, repo.ErrVisitTypeNotFound):
 			return h.Error(c, apierr.CodeVisitTypeNotFound)
+		case errors.Is(err, repo.ErrPatientHasActiveVisit):
+			return h.Error(c, apierr.CodePatientHasActiveVisit)
 		default:
 			return h.Error(c, apierr.CodeInternal, err)
 		}

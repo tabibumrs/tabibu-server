@@ -45,7 +45,12 @@ Run 'tabibu server start' to start the HTTP server.
 Run 'tabibu help' to see all available management commands.
 Add --extract KEY to any command to print just one part of its JSON
 response instead of the full body (e.g. --extract data, repeatable or
-comma-separated for more than one key).
+comma-separated for more than one key; supports array indexing, e.g.
+--extract data[0].id).
+Add --raw alongside a single --extract key to print a scalar result
+(string/number/bool) bare so it drops straight into command substitution example: 
+tabibu visits encounters list
+--patient-id "$(tabibu patients list --extract data[0].id --raw)".
 Add --output FILE.json to write the response to a file instead of
 printing it (falls back to stdout if the extension isn't .json).`,
 		SilenceUsage: true,
@@ -57,7 +62,12 @@ printing it (falls back to stdout if the extension isn't .json).`,
 	root.PersistentFlags().BoolVar(&devMode, "dev", false, "load .env from the current directory (dev mode)")
 	root.PersistentFlags().StringSlice("extract", nil,
 		"print only these dot-path key(s) from the JSON response instead of the full body "+
-			"(repeatable, or comma-separated: --extract data,options.meta)")
+			"(repeatable, or comma-separated: --extract data,options.meta; supports array "+
+			"indexing, e.g. data[0].id)")
+	root.PersistentFlags().Bool("raw", false,
+		"with a single --extract key that resolves to a scalar (string/number/bool), print it "+
+			"bare for use in command substitution. Ignored otherwise"+
+			"(multiple --extract keys, no --extract, or a non-scalar result).")
 	root.PersistentFlags().String("output", "",
 		"write the JSON response to this file instead of stdout — must end in "+
 			".json (relative paths resolve against the current directory); "+

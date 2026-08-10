@@ -20,6 +20,14 @@ func (r *Repo) CreateVisit(ctx context.Context, claims auth.Claims, req models.C
 		return models.Visit{}, fmt.Errorf("visits: create visit: %w", ErrPatientNotFound)
 	}
 
+	active, err := r.HasActiveVisit(ctx, req.PatientID)
+	if err != nil {
+		return models.Visit{}, fmt.Errorf("visits: create visit: %w", err)
+	}
+	if active {
+		return models.Visit{}, fmt.Errorf("visits: create visit: %w", ErrPatientHasActiveVisit)
+	}
+
 	var vt models.VisitType
 	if req.VisitTypeID == 0 {
 		if err := r.db.WithContext(ctx).Where("name = ? AND retired = false", "Outpatient").First(&vt).Error; err != nil {
@@ -44,4 +52,18 @@ func (r *Repo) CreateVisit(ctx context.Context, claims auth.Claims, req models.C
 		return models.Visit{}, fmt.Errorf("visits: create visit: %w", err)
 	}
 	return visit, nil
+}
+
+// HasActiveVisit reports whether patientID currently has a non-voided visit
+// whose status is active — checked up front by CreateVisit so a patient
+// never ends up in two active visits at once.
+func (r *Repo) HasActiveVisit(ctx context.Context, patientID string) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&models.Visit{}).
+		Where("patient_id = ? AND status = ? AND voided = false", patientID, enums.VisitStatusActive).
+		Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("visits: check active visit: %w", err)
+	}
+	return count > 0, nil
 }

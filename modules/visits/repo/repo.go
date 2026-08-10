@@ -14,6 +14,7 @@ import (
 
 type Repository interface {
 	CreateVisit(ctx context.Context, claims auth.Claims, req models.CreateVisitRequest) (models.Visit, error)
+	HasActiveVisit(ctx context.Context, patientID string) (bool, error)
 	GetVisit(ctx context.Context, id int64) (models.Visit, error)
 	ListVisits(ctx context.Context, filters models.ListVisitsFilters, p listquery.Params) (listquery.Page[models.Visit], error)
 	ListVisitTypes(ctx context.Context, filters models.ListVisitTypesFilters, p listquery.Params) (listquery.Page[models.VisitType], error)
@@ -22,6 +23,7 @@ type Repository interface {
 
 	CreateEncounter(ctx context.Context, claims auth.Claims, visitID int64, req models.CreateEncounterRequest) (models.Encounter, error)
 	GetEncounter(ctx context.Context, id int64) (models.Encounter, error)
+	ListEncounters(ctx context.Context, filters models.ListEncountersFilters, p listquery.Params) (listquery.Page[models.Encounter], error)
 	UpdateEncounter(ctx context.Context, id int64, req models.UpdateEncounterRequest) (models.Encounter, error)
 	VoidEncounter(ctx context.Context, id int64, voidedBy, reason string) error
 	ListEncounterTypes(ctx context.Context, filters models.ListEncounterTypesFilters, p listquery.Params) (listquery.Page[models.EncounterType], error)
@@ -49,6 +51,16 @@ var ErrEncounterNotFound = errors.New("visits: encounter not found")
 // ErrVisitTypeNotFound is returned by CreateVisit when an explicit
 // visit_type_id doesn't resolve to a non-retired visit_types row.
 var ErrVisitTypeNotFound = errors.New("visits: visit type not found")
+
+// ErrPatientHasActiveVisit is returned by CreateVisit when req.PatientID
+// already has a non-voided visit whose status is active — a patient can
+// only be in one active visit at a time.
+var ErrPatientHasActiveVisit = errors.New("visits: patient already has an active visit")
+
+// ErrVisitNotActive is returned by UpdateVisit when req.Status is set but
+// the target visit's current status isn't active — only an active visit can
+// be closed through this route.
+var ErrVisitNotActive = errors.New("visits: visit is not active")
 
 // ErrEncounterTypeNameTaken is returned by CreateEncounterType/
 // UpdateEncounterType when name would otherwise violate the DB's

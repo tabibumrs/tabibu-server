@@ -4,6 +4,8 @@ import (
 	"github.com/BryanMwangi/pine"
 	module "github.com/tabibumrs/tabibu-server/modules"
 	"github.com/tabibumrs/tabibu-server/modules/forms/repo"
+
+	_ "github.com/tabibumrs/tabibu-server/modules/forms/privileges"
 )
 
 type Service = repo.Repository

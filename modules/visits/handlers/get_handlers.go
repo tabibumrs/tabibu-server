@@ -77,6 +77,50 @@ func (h *Handler) ListVisits(c *pine.Ctx) error {
 	return c.JSON(page)
 }
 
+// ListEncounters serves "all encounters" and "one patient's encounters"
+// (?patient_id=) — patient_id filters encounters.patient_id directly (see
+// ListEncountersFilters' own doc comment for why no join is needed).
+func (h *Handler) ListEncounters(c *pine.Ctx) error {
+	p, err := listquery.ParseParams(c, []string{"encounter_datetime"}, "encounter_datetime", listquery.OrderDesc)
+	if err != nil {
+		return err
+	}
+
+	filters := models.ListEncountersFilters{
+		PatientID: c.Query("patient_id"),
+	}
+	if v := c.Query("visit_id"); v != "" {
+		if n, err := listquery.ParseUintQuery(v); err == nil {
+			filters.VisitID = int64(n)
+		}
+	}
+	if v := c.Query("encounter_type_id"); v != "" {
+		if n, err := listquery.ParseUintQuery(v); err == nil {
+			filters.EncounterTypeID = int(n)
+		}
+	}
+	if v := c.Query("department_id"); v != "" {
+		if n, err := listquery.ParseUintQuery(v); err == nil {
+			filters.DepartmentID = int64(n)
+		}
+	}
+	if v := c.Query("status"); v != "" {
+		s := enums.EncounterStatus(v)
+		switch s {
+		case enums.EncounterStatusOpen, enums.EncounterStatusOngoing, enums.EncounterStatusClosed, enums.EncounterStatusCancelled:
+			filters.Status = s
+		default:
+			return apierr.Respond(c, http.StatusBadRequest, string(apierr.CodeInvalidRequest), fmt.Sprintf("invalid status %q", v))
+		}
+	}
+
+	page, err := h.repo.ListEncounters(c.Context(), filters, p)
+	if err != nil {
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+	return c.JSON(page)
+}
+
 func (h *Handler) ListVisitTypes(c *pine.Ctx) error {
 	p, err := listquery.ParseParams(c, []string{"name"}, "name", listquery.OrderAsc)
 	if err != nil {

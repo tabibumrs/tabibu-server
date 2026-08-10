@@ -63,6 +63,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	encWrite.Post("/types", h.CreateEncounterType)
 
 	encRead := v1.Group("/encounters", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
+	encRead.Get("/", h.ListEncounters) // ?patient_id=/?visit_id=/... — see ListEncountersFilters
 	encRead.Get("/types", h.ListEncounterTypes)
 	encRead.Get("/:id", h.GetEncounter)
 }
@@ -80,6 +81,7 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	v.Delete("/:id", h.VoidVisit)
 
 	e := v1api.Group("/encounters")
+	e.Get("/", h.ListEncounters)
 	e.Get("/types", h.ListEncounterTypes)
 	e.Post("/types", h.CreateEncounterType)
 	e.Get("/:id", h.GetEncounter)

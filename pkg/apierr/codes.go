@@ -160,6 +160,8 @@ var (
 	CodeEncounterTypeNameTaken    = newCode("encounter_type_name_taken", http.StatusConflict, "encounter type name is already taken")
 	CodeDepartmentCodeTaken       = newCode("department_code_taken", http.StatusConflict, "department code is already taken")
 	CodeRelationshipTypeNameTaken = newCode("relationship_type_name_taken", http.StatusConflict, "relationship type name is already taken")
+	CodePatientHasActiveVisit     = newCode("patient_has_active_visit", http.StatusConflict, "patient already has an active visit")
+	CodeVisitNotActive            = newCode("visit_not_active", http.StatusConflict, "visit is not active")
 )
 
 // 423 Locked

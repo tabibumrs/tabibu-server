@@ -3,8 +3,10 @@ package repo
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/tabibumrs/tabibu-server/modules/visits/models"
+	"github.com/tabibumrs/tabibu-server/pkg/enums"
 )
 
 // UpdateVisit applies only the fields req sets, then re-fetches the row. If
@@ -25,6 +27,20 @@ func (r *Repo) UpdateVisit(ctx context.Context, id int64, req models.UpdateVisit
 	}
 	if req.PaymentType != nil {
 		updates["payment_type"] = *req.PaymentType
+	}
+	if req.Status != nil {
+		// Only a currently-active visit can be closed through this route —
+		// fetch first so "doesn't exist" and "not active" get distinct,
+		// correct errors instead of a silent no-op update.
+		var current models.Visit
+		if err := r.db.WithContext(ctx).Where("id = ? AND voided = false", id).First(&current).Error; err != nil {
+			return models.Visit{}, fmt.Errorf("visits: update visit: %w", ErrVisitNotFound)
+		}
+		if current.Status != enums.VisitStatusActive {
+			return models.Visit{}, fmt.Errorf("visits: update visit: %w", ErrVisitNotActive)
+		}
+		updates["status"] = *req.Status
+		updates["date_stopped"] = time.Now()
 	}
 
 	var existing models.Visit

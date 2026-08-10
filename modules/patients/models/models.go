@@ -210,6 +210,24 @@ var PatientQueueSortOptions = []listquery.SortOption{
 	{Field: "created_at", Type: listquery.FieldTypeDate, Label: "Queued at"},
 }
 
+// ListQueueFilters is ListQueueEntries' filter set — kept next to the
+// sibling ListQueueFilterOptions declaration so a new Where(...) clause in
+// repo.ListQueueEntries has an obvious local reminder to update it too.
+// PatientID is what makes this one method serve both "one patient's own
+// queue history" and "everyone currently queued" (unfiltered) — same
+// pattern as clinical's ListVitalsFilters.
+type ListQueueFilters struct {
+	PatientID    string
+	DepartmentID int64
+	Priority     enums.TriagePriority
+}
+
+var ListQueueFilterOptions = []listquery.FilterOption{
+	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Filter by patient id"},
+	{Field: "department_id", Type: listquery.FieldTypeInt, Label: "Filter by department id"},
+	{Field: "priority", Type: listquery.FieldTypeEnum, EnumName: "triage_priority", Label: "Filter by triage priority"},
+}
+
 // UpdateQueueEntryRequest carries a partial update — nil fields are left
 // unchanged. Covers journey §2c's deferred "triage-priority re-assignment"
 // case, plus department/service re-routing for the same reason a visit's
