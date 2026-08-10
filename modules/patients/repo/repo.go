@@ -19,10 +19,15 @@ import (
 type Repository interface {
 	Register(ctx context.Context, claims auth.Claims, req models.RegisterRequest) (models.Patient, error)
 	GetPatient(ctx context.Context, id string) (models.Patient, error)
-	ListPatients(ctx context.Context, filters models.ListFilters, p listquery.Params) (listquery.Page[models.Patient], error)
+	// includeNames requests bulk-resolved ?include= data (see
+	// models.ListPatientsIncludeOptions) — nil/empty is the common case,
+	// runs no differently than before this field existed. Non-empty wraps
+	// the query and the include resolution in one transaction (see
+	// list_patients.go's own doc comment).
+	ListPatients(ctx context.Context, filters models.ListFilters, p listquery.Params, includeNames []string) (listquery.Page[models.Patient], error)
 	FindPatientIDs(ctx context.Context, filters models.ListFilters) ([]string, error)
 	UpdatePatient(ctx context.Context, id string, req models.UpdatePatientRequest) (models.Patient, error)
-	VoidPatient(ctx context.Context, id, voidedBy, reason string) error
+	VoidPatient(ctx context.Context, id, voidedBy, reason string) (models.Patient, error)
 
 	CreatePatientIdentifier(ctx context.Context, patientID string, req models.CreateIdentifierRequest) (models.PatientIdentifier, error)
 	ListPatientIdentifiers(ctx context.Context, patientID string, p listquery.Params) (listquery.Page[models.PatientIdentifier], error)

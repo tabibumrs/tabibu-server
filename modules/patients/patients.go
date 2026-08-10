@@ -1,7 +1,10 @@
 package patients
 
 import (
+	"context"
+
 	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/logger"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	module "github.com/tabibumrs/tabibu-server/modules"
 	"github.com/tabibumrs/tabibu-server/modules/patients/handlers"
@@ -9,6 +12,7 @@ import (
 	"github.com/tabibumrs/tabibu-server/modules/patients/privileges"
 	"github.com/tabibumrs/tabibu-server/modules/patients/repo"
 	"github.com/tabibumrs/tabibu-server/modules/persons"
+	"github.com/tabibumrs/tabibu-server/pkg/broker"
 	"github.com/tabibumrs/tabibu-server/pkg/notify/realtime"
 )
 
@@ -48,9 +52,10 @@ func New(deps module.Deps, d Deps) *Module {
 		ResourceTable:      "patients",
 	})
 
+	r := repo.New(deps.DB, d.Persons)
 	return &Module{
-		Repository: repo.New(deps.DB, d.Persons),
-		messaging:  messaging.New(deps.Broker),
+		Repository: r,
+		messaging:  messaging.New(r, deps.Broker),
 		auth:       deps.Auth,
 	}
 }
@@ -96,12 +101,17 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Delete("/:id/identifiers/:identifierId", h.VoidIdentifier)
 }
 
-// Note: patients no longer implements module.SubscribingModule — it doesn't
-// consume any broker topic itself. Welcome email/SMS is now the notifications
-// module's job (PublishPatientRegistered sends it a NotificationRequest,
-// design.md §13); TopicPatientUpdates (design.md §22) has no subscriber in
-// this module either, only the realtime hub (wired via RegisterBroadcastTopic
-// in New() above, subscribed from cmd/server.go).
+// RegisterSubscriptions implements module.SubscribingModule — consumes
+// persons.updates so a patient's demographics stay realtime-live even if
+// edited through a path that only touches the linked Person row directly,
+// not just the normal PUT /patients/:id one (design.md §22). cmd/server.go
+// discovers this via a type assertion, same as every other SubscribingModule
+// — no wiring needed there.
+func (m *Module) RegisterSubscriptions(ctx context.Context, b broker.Broker) {
+	if err := m.messaging.Subscribe(ctx, b); err != nil {
+		logger.Error("patients: failed to register subscriptions: " + err.Error())
+	}
+}
 
 // Service returns the cross-module read interface.
 // Other modules depend on this, never on *Module directly.

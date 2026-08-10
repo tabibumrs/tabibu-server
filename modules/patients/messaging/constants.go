@@ -9,4 +9,9 @@ const (
 	// topic — PublishPatientRegistered publishes a NotificationRequest on
 	// the notifications module's own topic instead (design.md §13).
 	TopicPatientUpdates = "patients.updates"
+
+	// GroupPersonUpdateHandler is the consumer group for this module's own
+	// subscription to the persons module's TopicPersonUpdates — see
+	// Manager.Subscribe/onPersonUpdated.
+	GroupPersonUpdateHandler = "patients-person-update-handler"
 )

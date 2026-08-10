@@ -5,6 +5,7 @@ import (
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	module "github.com/tabibumrs/tabibu-server/modules"
 	"github.com/tabibumrs/tabibu-server/modules/persons/handlers"
+	"github.com/tabibumrs/tabibu-server/modules/persons/messaging"
 	"github.com/tabibumrs/tabibu-server/modules/persons/privileges"
 	"github.com/tabibumrs/tabibu-server/modules/persons/repo"
 )
@@ -13,7 +14,8 @@ type Service = repo.Repository
 
 type Module struct {
 	repo.Repository
-	auth module.AuthDeps
+	messaging *messaging.Manager
+	auth      module.AuthDeps
 }
 
 var _ Service = (*Module)(nil)
@@ -21,6 +23,7 @@ var _ Service = (*Module)(nil)
 func New(deps module.Deps) *Module {
 	return &Module{
 		Repository: repo.New(deps.DB),
+		messaging:  messaging.New(deps.Broker),
 		auth:       deps.Auth,
 	}
 }
@@ -40,7 +43,7 @@ func (m *Module) Name() string { return "persons" }
 func (m *Module) Service() Service { return m.Repository }
 
 func (m *Module) RegisterRoutes(v1 *pine.Group) {
-	h := handlers.New(m.Repository)
+	h := handlers.New(m.Repository, m.messaging)
 
 	readGroup := v1.Group("/persons", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
 	readGroup.Get("/", h.List)
@@ -73,7 +76,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 }
 
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
-	h := handlers.New(m.Repository)
+	h := handlers.New(m.Repository, m.messaging)
 	g := v1api.Group("/persons")
 	g.Get("/", h.List)
 	g.Get("/attribute-types", h.ListAttributeTypes)

@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"time"
 
@@ -58,6 +59,9 @@ func Handler(h *Hub, rbac module.RBACChecker, jwtSecret string) pine.Handler {
 			h.register(claims.PersonID, rc)
 			defer h.unregister(claims.PersonID, rc)
 			runConnection(rc)
+		}, websocket.Config{
+			// We already validated the token, so we can auto-accept origins
+			CheckOrigin: func(r *http.Request) bool { return true },
 		})
 		return wsHandler(c)
 	}

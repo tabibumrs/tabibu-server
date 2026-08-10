@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/logger"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	"github.com/tabibumrs/tabibu-server/modules/persons/models"
 	"github.com/tabibumrs/tabibu-server/modules/persons/repo"
@@ -115,6 +116,11 @@ func (h *Handler) Update(c *pine.Ctx) error {
 			return h.Error(c, apierr.CodeInternal, err)
 		}
 	}
+
+	if err := h.messaging.PublishPersonUpdated(c.Context(), person); err != nil {
+		logger.Error(err.Error())
+	}
+
 	return c.JSON(listquery.NewData(person))
 }
 

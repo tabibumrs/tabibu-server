@@ -68,7 +68,7 @@ func (d *PatientsDispatcher) Dispatch(ctx context.Context, method string, payloa
 			}
 		}
 		filters := patientsmodels.ListFilters{Query: p.Query, Identifier: p.Identifier}
-		result, err := d.Service.ListPatients(ctx, filters, p.listParams())
+		result, err := d.Service.ListPatients(ctx, filters, p.listParams(), nil)
 		if err != nil {
 			return nil, err
 		}

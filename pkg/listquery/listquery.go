@@ -219,16 +219,21 @@ type Meta struct {
 // current pagination state plus what filters/sort fields this endpoint
 // supports, so a frontend can render controls without hardcoding them.
 type Options struct {
-	Meta    Meta           `json:"meta"`
-	Sort    []SortOption   `json:"sort_fields,omitempty"`
-	Filters []FilterOption `json:"filters,omitempty"`
+	Meta     Meta            `json:"meta"`
+	Sort     []SortOption    `json:"sort_fields,omitempty"`
+	Filters  []FilterOption  `json:"filters,omitempty"`
+	Includes []IncludeOption `json:"includes,omitempty"`
 }
 
 // Page is the full {data, options} response envelope every List* repo
 // method returns — one generic type, never a per-endpoint wrapper struct.
+// Included is set separately by handlers that support ?include= (see
+// include.go) — never populated by NewPage itself, so every existing
+// caller's response is unaffected.
 type Page[T any] struct {
-	Data    []T     `json:"data"`
-	Options Options `json:"options"`
+	Data     []T                       `json:"data"`
+	Options  Options                   `json:"options"`
+	Included map[string]map[string]any `json:"included,omitempty"`
 }
 
 // NewPage builds a Page from a query result, the Params that produced it,

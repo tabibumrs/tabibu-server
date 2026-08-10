@@ -71,6 +71,15 @@ var ListFilterOptions = []listquery.FilterOption{
 	{Field: "care_setting", Type: listquery.FieldTypeEnum, EnumName: "care_setting", Label: "Only patients with a visit in this care setting"},
 }
 
+// ListPatientsIncludeOptions declares which ?include= names GET /patients
+// supports — same discovery convention as ListSortOptions/ListFilterOptions
+// above, exposed via options.includes in the list response. See
+// repo.Repo.ListPatientsWithIncludes for how each declared name here is
+// actually resolved.
+var ListPatientsIncludeOptions = []listquery.IncludeOption{
+	{Name: "active_visit", Label: "Patient's current active visit, if any"},
+}
+
 type RegisterRequest struct {
 	GivenName          string            `json:"given_name"          pine:"required"`
 	MiddleName         string            `json:"middle_name"`

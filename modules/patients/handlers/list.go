@@ -58,7 +58,8 @@ func (h *Handler) ListPatients(c *pine.Ctx) error {
 		}
 	}
 
-	page, err := h.repo.ListPatients(c.Context(), filters, p)
+	includes := listquery.ParseIncludes(c)
+	page, err := h.repo.ListPatients(c.Context(), filters, p, includes)
 	if err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}

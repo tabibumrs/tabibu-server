@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/BryanMwangi/pine/logger"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	"github.com/tabibumrs/tabibu-server/modules/patients/models"
 	"github.com/tabibumrs/tabibu-server/modules/patients/repo"
@@ -80,5 +81,10 @@ func (h *Handler) UpdatePatient(c *pine.Ctx) error {
 			return h.Error(c, apierr.CodeInternal, err)
 		}
 	}
+
+	if err := h.messaging.PublishPatientUpdated(c.Context(), patient); err != nil {
+		logger.Error(err.Error())
+	}
+
 	return c.JSON(listquery.NewData(patient))
 }

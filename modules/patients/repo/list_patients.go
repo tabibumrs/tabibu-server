@@ -76,15 +76,64 @@ func (r *Repo) listPatientsQuery(filters models.ListFilters) *gorm.DB {
 // a phone-number substring can't accidentally match an ID number or vice
 // versa. "Patient ID" (the doc's third criterion) is already covered by
 // GetPatient's direct-by-uuid lookup.
-func (r *Repo) ListPatients(ctx context.Context, filters models.ListFilters, p listquery.Params) (listquery.Page[models.Patient], error) {
+//
+// includeNames requests bulk-resolved ?include= data — nil/empty (the
+// common case, e.g. pkg/extension/services/patients.go's own call) runs
+// listPatientsPage directly against r.db exactly as before this parameter
+// existed, no transaction overhead. Non-empty wraps the same query plus
+// resolveIncludes in a single transaction, so the page and its includes
+// read one consistent DB snapshot instead of two separate pool checkouts.
+func (r *Repo) ListPatients(ctx context.Context, filters models.ListFilters, p listquery.Params, includeNames []string) (listquery.Page[models.Patient], error) {
+	if len(includeNames) == 0 {
+		return r.listPatientsPage(ctx, r.db, filters, p)
+	}
+
+	var page listquery.Page[models.Patient]
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		page, err = r.listPatientsPage(ctx, tx, filters, p)
+		if err != nil {
+			return err
+		}
+		if len(page.Data) == 0 {
+			return nil
+		}
+		ids := make([]string, len(page.Data))
+		for i, pt := range page.Data {
+			ids[i] = pt.ID
+		}
+		txRepo := &Repo{db: tx, persons: r.persons}
+		included, err := txRepo.resolveIncludes(ctx, includeNames, ids)
+		if err != nil {
+			return err
+		}
+		page.Included = included
+		return nil
+	})
+	if err != nil {
+		return listquery.Page[models.Patient]{}, err
+	}
+	page.Options.Includes = models.ListPatientsIncludeOptions
+	return page, nil
+}
+
+// listPatientsPage is ListPatients' own query logic, factored out so it can
+// run against either r.db directly (no includes requested) or a
+// transaction's tx (includes requested) — db is whichever connection the
+// caller decided on; listPatientsQuery itself always reads from r.db, so
+// this binds a *Repo{db: db} wrapper before calling it rather than adding a
+// db parameter to every query-builder method.
+func (r *Repo) listPatientsPage(ctx context.Context, db *gorm.DB, filters models.ListFilters, p listquery.Params) (listquery.Page[models.Patient], error) {
+	dbRepo := &Repo{db: db, persons: r.persons}
+
 	var total int64
-	if err := r.listPatientsQuery(filters).WithContext(ctx).Model(&models.Patient{}).Count(&total).Error; err != nil {
+	if err := dbRepo.listPatientsQuery(filters).WithContext(ctx).Model(&models.Patient{}).Count(&total).Error; err != nil {
 		return listquery.Page[models.Patient]{}, fmt.Errorf("patients: list: count: %w", err)
 	}
 
 	sortColumn := patientSortColumns[p.Sort]
 	var patients []models.Patient
-	err := r.listPatientsQuery(filters).WithContext(ctx).
+	err := dbRepo.listPatientsQuery(filters).WithContext(ctx).
 		Preload("Person").
 		Order(sortColumn + " " + string(p.Order)).
 		Limit(p.Limit()).Offset(p.Offset()).
