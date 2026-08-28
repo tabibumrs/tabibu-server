@@ -33,8 +33,7 @@ go.work.sum
 
 # Logs and storage
 tabibu.toml
-tabibu-server.log
-tabibu-access.log
+*.log
 tabibu.db
 storage/*
 
