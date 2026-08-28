@@ -225,7 +225,7 @@ tabibu api-key revoke sk_a1b2c3
 
 > Revoke takes effect on the very next request — `viper.WatchConfig()` picks
 > up the `tabibu.toml` change with no server restart needed. Revoking the old
-> key *before* every caller has switched to the new one causes an outage for
+> key _before_ every caller has switched to the new one causes an outage for
 > whichever caller hasn't switched yet, so always create-and-verify first.
 
 ---
@@ -356,10 +356,11 @@ department) — both were created automatically in step 7.
 tabibu admin users create \
   --given-name John \
   --family-name Doe \
+  --username "john_doe" \
   --sex male \
-  --email 'admin@hospital.org' \
+  --email "admin@hospital.org" \
   --username admin \
-  --password 'YourSecurePass1!' \
+  --password "YourSecurePass1!" \
   --role 1 \
   --department 1
 ```

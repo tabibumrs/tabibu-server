@@ -478,7 +478,6 @@ CREATE TABLE "public"."concept_reference_maps" (
     -- NARROWER-THAN / BROADER-THAN: reporting roll-ups at query time.
     "map_type" concept_map_type_enum NOT NULL DEFAULT 'SAME-AS',
     PRIMARY KEY ("id"),
-    UNIQUE ("concept_id", "concept_reference_term_id", "map_type"),
     UNIQUE ("concept_id", "concept_reference_term_id")
 );
 
