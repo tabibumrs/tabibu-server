@@ -19,9 +19,7 @@ type Repository interface {
 	Authenticate(ctx context.Context, username, password string) (models.User, personModels.Person, error)
 	GetAccount(ctx context.Context, id string) (models.User, personModels.Person, error)
 	CreateUser(ctx context.Context, claims auth.Claims, personID, username, password string, roleID int, departmentID int64) (models.User, error)
-	GetUser(ctx context.Context, id string) (models.User, error)
-	GetUserByEmail(ctx context.Context, email string) (models.User, error)
-	GetUserByUsername(ctx context.Context, username string) (models.User, error)
+	GetUser(ctx context.Context, filters GetUserFilters) (models.User, error)
 	ListUsers(ctx context.Context, filters ListUsersFilters, p listquery.Params) (listquery.Page[UserWithPerson], error)
 	CreateUserWithPerson(ctx context.Context, claims auth.Claims, req CreateUserWithPersonRequest) (models.User, error)
 	ResetPassword(ctx context.Context, userID, currentPassword, newPassword string, bypass bool) error

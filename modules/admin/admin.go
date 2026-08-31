@@ -136,9 +136,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	viewUsers := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ViewUsers))
 	viewUsers.Get("/users", h.ListUsers)
-	viewUsers.Get("/users/:id", h.GetUser)
-	viewUsers.Get("/users/by-email/:email", h.GetUserByEmail)
-	viewUsers.Get("/users/by-username/:username", h.GetUserByUsername)
+	viewUsers.Get("/users/:id", h.GetUser) // ?by=username or ?by=email reuses this same route
 
 	manageUsers := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageUsers))
 	manageUsers.Post("/users", h.CreateUser)
@@ -190,9 +188,7 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g := v1api.Group("/admin")
 
 	g.Get("/users", h.ListUsers)
-	g.Get("/users/:id", h.GetUser)
-	g.Get("/users/by-email/:email", h.GetUserByEmail)
-	g.Get("/users/by-username/:username", h.GetUserByUsername)
+	g.Get("/users/:id", h.GetUser) // ?by=username or ?by=email reuses this same route
 	g.Post("/users", h.CreateUser)
 	g.Post("/users/full", h.CreateUserWithPerson)
 	g.Post("/users/:id/reset-password", h.ResetPassword)

@@ -100,37 +100,33 @@ func (h *Handler) CreateUserWithPerson(c *pine.Ctx) error {
 	return c.Status(http.StatusCreated).JSON(user)
 }
 
+// GetUser handles GET /admin/users/:id — looks the user up by id (default),
+// or by ?by=username/?by=email against that same path value, so
+// "GET /admin/users/jdoe?by=username" and
+// "GET /admin/users/jane@x.com?by=email" reuse this one route/handler/repo
+// method instead of three separate ones (mirrors how List<X> endpoints
+// combine what used to be several routes into one plus query filters).
 func (h *Handler) GetUser(c *pine.Ctx) error {
-	id := c.Params("id")
-	if id == "" {
+	key := c.Params("id")
+	if key == "" {
 		return h.Error(c, apierr.CodeIDRequired)
 	}
-	user, err := h.repo.GetUser(c.Context(), id)
-	if err != nil {
-		return h.Error(c, apierr.CodeUserNotFound)
-	}
-	return c.JSON(listquery.NewData(user))
-}
 
-func (h *Handler) GetUserByEmail(c *pine.Ctx) error {
-	email := c.Params("email")
-	if email == "" {
-		return h.Error(c, apierr.CodeEmailRequired)
+	filters := repo.GetUserFilters{}
+	switch c.Query("by") {
+	case "username":
+		filters.Username = key
+	case "email":
+		filters.Email = key
+	default:
+		filters.ID = key
 	}
-	user, err := h.repo.GetUserByEmail(c.Context(), email)
-	if err != nil {
-		return h.Error(c, apierr.CodeUserNotFound)
-	}
-	return c.JSON(listquery.NewData(user))
-}
 
-func (h *Handler) GetUserByUsername(c *pine.Ctx) error {
-	username := c.Params("username")
-	if username == "" {
-		return h.Error(c, apierr.CodeUsernameRequired)
-	}
-	user, err := h.repo.GetUserByUsername(c.Context(), username)
+	user, err := h.repo.GetUser(c.Context(), filters)
 	if err != nil {
+		if errors.Is(err, repo.ErrInvalidUserLookup) {
+			return h.Error(c, apierr.CodeInternal, err)
+		}
 		return h.Error(c, apierr.CodeUserNotFound)
 	}
 	return c.JSON(listquery.NewData(user))
@@ -176,7 +172,7 @@ func (h *Handler) SetUserActive(c *pine.Ctx) error {
 		return h.Error(c, apierr.CodeInternal, err)
 	}
 
-	if user, err := h.repo.GetUser(c.Context(), id); err != nil {
+	if user, err := h.repo.GetUser(c.Context(), repo.GetUserFilters{ID: id}); err != nil {
 		logger.Error(err.Error())
 	} else if err := h.messaging.PublishUserUpdated(c.Context(), user); err != nil {
 		logger.Error(err.Error())

@@ -118,36 +118,46 @@ func (r *Repo) GetAccount(ctx context.Context, id string) (models.User, personsm
 	return user, person, nil
 }
 
-func (r *Repo) GetUser(ctx context.Context, id string) (models.User, error) {
+// ErrInvalidUserLookup is returned by GetUser when filters doesn't set
+// exactly one of ID/Email/Username — an ambiguous or empty lookup.
+var ErrInvalidUserLookup = errors.New("admin: exactly one of id, email, or username must be set")
+
+// GetUserFilters selects exactly one lookup key for GetUser — the single
+// repo method backing GET /admin/users/:id (default) and the same route
+// with ?by=email/?by=username (see handlers.GetUser), replacing what used
+// to be three separate repo methods/routes/handlers for the same "fetch one
+// user" operation.
+type GetUserFilters struct {
+	ID       string
+	Email    string
+	Username string
+}
+
+func (r *Repo) GetUser(ctx context.Context, filters GetUserFilters) (models.User, error) {
+	set := 0
+	for _, v := range []string{filters.ID, filters.Email, filters.Username} {
+		if v != "" {
+			set++
+		}
+	}
+	if set != 1 {
+		return models.User{}, ErrInvalidUserLookup
+	}
+
+	q := r.db.WithContext(ctx).Where("users.retired = false")
+	switch {
+	case filters.ID != "":
+		q = q.Where("users.id = ?", filters.ID)
+	case filters.Username != "":
+		q = q.Where("users.username = ?", filters.Username)
+	case filters.Email != "":
+		q = q.Joins("JOIN persons ON persons.id = users.person_id").
+			Where("LOWER(persons.email) = LOWER(?) AND persons.voided = false", filters.Email)
+	}
+
 	var u models.User
-	err := r.db.WithContext(ctx).
-		Where("id = ? AND retired = false", id).
-		First(&u).Error
-	if err != nil {
+	if err := q.First(&u).Error; err != nil {
 		return models.User{}, fmt.Errorf("admin: get user: %w", err)
-	}
-	return u, nil
-}
-
-func (r *Repo) GetUserByEmail(ctx context.Context, email string) (models.User, error) {
-	var u models.User
-	err := r.db.WithContext(ctx).
-		Joins("JOIN persons ON persons.id = users.person_id").
-		Where("LOWER(persons.email) = LOWER(?) AND users.retired = false AND persons.voided = false", email).
-		First(&u).Error
-	if err != nil {
-		return models.User{}, fmt.Errorf("admin: get user by email: %w", err)
-	}
-	return u, nil
-}
-
-func (r *Repo) GetUserByUsername(ctx context.Context, username string) (models.User, error) {
-	var u models.User
-	err := r.db.WithContext(ctx).
-		Where("username = ? AND retired = false", username).
-		First(&u).Error
-	if err != nil {
-		return models.User{}, fmt.Errorf("admin: get user by username: %w", err)
 	}
 	return u, nil
 }
@@ -367,7 +377,7 @@ func (r *Repo) UpdateUser(ctx context.Context, id string, req UpdateUserRequest)
 		person = p
 	}
 
-	updatedUser, err := r.GetUser(ctx, id)
+	updatedUser, err := r.GetUser(ctx, GetUserFilters{ID: id})
 	if err != nil {
 		return models.User{}, personsmodels.Person{}, err
 	}

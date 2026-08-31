@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 
 	"github.com/spf13/cobra"
 	"github.com/tabibumrs/tabibu-server/cli"
@@ -32,14 +33,15 @@ func usersCmd() *cobra.Command {
 // that resolve a target user without requiring the caller to already know
 // their UUID. Every RunE that uses these must call resolveUserID.
 func addUserLookupFlags(cmd *cobra.Command, username, email *string) {
-	cmd.Flags().StringVar(username, "username", "", "target user's username (looked up via /admin/users/by-username)")
-	cmd.Flags().StringVar(email, "email", "", "target user's email (looked up via /admin/users/by-email); ignored if --username is also set")
+	cmd.Flags().StringVar(username, "username", "", "target user's username (looked up via GET /admin/users/:id?by=username)")
+	cmd.Flags().StringVar(email, "email", "", "target user's email (looked up via GET /admin/users/:id?by=email); ignored if --username is also set")
 }
 
 // resolveUserID returns the target user's ID: the positional id if provided,
-// otherwise resolves --username or --email via the by-username/by-email
-// lookup routes. --username takes priority when both are set, to avoid
-// undefined behavior from conflicting flags.
+// otherwise resolves --username or --email via GET /admin/users/:id?by=...
+// (one route, disambiguated by ?by= — see modules/admin/handlers.GetUser).
+// --username takes priority when both are set, to avoid undefined behavior
+// from conflicting flags.
 func resolveUserID(client *cli.APIClient, id, username, email string, ctx context.Context) (string, error) {
 	if id != "" {
 		return id, nil
@@ -51,9 +53,9 @@ func resolveUserID(client *cli.APIClient, id, username, email string, ctx contex
 	var path string
 	switch {
 	case username != "":
-		path = "/admin/users/by-username/" + username
+		path = "/admin/users/" + url.PathEscape(username) + "?by=username"
 	case email != "":
-		path = "/admin/users/by-email/" + email
+		path = "/admin/users/" + url.PathEscape(email) + "?by=email"
 	default:
 		return "", fmt.Errorf("provide <id>, --username, or --email")
 	}
@@ -76,16 +78,21 @@ func resolveUserID(client *cli.APIClient, id, username, email string, ctx contex
 		return "", fmt.Errorf("resolve user failed (%d)", resp.StatusCode)
 	}
 
+	// GetUser wraps the record in listquery.NewData's {data, meta} envelope
+	// (pkg/listquery/listquery.go), not a bare object — the id lives at
+	// .data.id, not the top level.
 	var u struct {
-		ID string `json:"id"`
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &u); err != nil {
 		return "", fmt.Errorf("resolve user: parse response: %w", err)
 	}
-	if u.ID == "" {
+	if u.Data.ID == "" {
 		return "", fmt.Errorf("resolve user: empty id in response")
 	}
-	return u.ID, nil
+	return u.Data.ID, nil
 }
 
 func usersCreateCmd() *cobra.Command {
@@ -265,7 +272,7 @@ least 8 characters, containing both a letter and a digit.`,
 			if err != nil {
 				return fmt.Errorf("users reset-password: %w", err)
 			}
-			body := map[string]string{"password": password}
+			body := map[string]string{"new_password": password}
 			resp, err := client.Do(http.MethodPost, "/admin/users/"+id+"/reset-password", body, cmd.Context())
 			if err != nil {
 				return fmt.Errorf("users reset-password: %w", err)
