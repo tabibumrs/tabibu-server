@@ -16,24 +16,39 @@ import (
 	"gorm.io/gorm"
 )
 
-// ErrUserNotFound is returned by UpdateUser/RetireUser when the target row
-// doesn't exist (or, for RetireUser, was already retired) — lets the handler
-// layer distinguish "not found" from a generic internal error via errors.Is,
-// matching modules/patients/repo's ErrPatientNotFound convention.
-var ErrUserNotFound = errors.New("admin: user not found")
-
-// ErrUsernameTaken/ErrEmailTaken are returned by any repo method that would
-// otherwise violate the DB's UNIQUE(users.username)/UNIQUE(persons.email)
-// constraints — checked up front so callers get a clean 409 via errors.Is
-// instead of a raw constraint-violation 500.
 var (
+	// ErrUsernameTaken/ErrEmailTaken are returned by any repo method that would
+	// otherwise violate the DB's UNIQUE(users.username)/UNIQUE(persons.email)
+	// constraints — checked up front so callers get a clean 409 via errors.Is
+	// instead of a raw constraint-violation 500.
 	ErrUsernameTaken = errors.New("admin: username already taken")
 	ErrEmailTaken    = errors.New("admin: email already in use")
+
+	// ErrInvalidUserLookup is returned by GetUser when filters doesn't set
+	// exactly one of ID/Email/Username — an ambiguous or empty lookup.
+	ErrInvalidUserLookup = errors.New("admin: exactly one of id, email, or username must be set")
+
+	// ErrUserNotFound is returned by UpdateUser/RetireUser when the target row
+	// doesn't exist (or, for RetireUser, was already retired) — lets the handler
+	// layer distinguish "not found" from a generic internal error via errors.Is,
+	// matching modules/patients/repo's ErrPatientNotFound convention.
+	ErrUserNotFound = errors.New("admin: user not found")
 )
 
 var userSortColumns = map[string]string{
 	"created_at": "users.created_at",
 	"username":   "users.username",
+}
+
+// GetUserFilters selects exactly one lookup key for GetUser — the single
+// repo method backing GET /admin/users/:id (default) and the same route
+// with ?by=email/?by=username (see handlers.GetUser), replacing what used
+// to be three separate repo methods/routes/handlers for the same "fetch one
+// user" operation.
+type GetUserFilters struct {
+	ID       string
+	Email    string
+	Username string
 }
 
 // UsernameExists checks for a collision against the DB's UNIQUE(username)
@@ -116,21 +131,6 @@ func (r *Repo) GetAccount(ctx context.Context, id string) (models.User, personsm
 		return models.User{}, personsmodels.Person{}, fmt.Errorf("admin: get account: %w", err)
 	}
 	return user, person, nil
-}
-
-// ErrInvalidUserLookup is returned by GetUser when filters doesn't set
-// exactly one of ID/Email/Username — an ambiguous or empty lookup.
-var ErrInvalidUserLookup = errors.New("admin: exactly one of id, email, or username must be set")
-
-// GetUserFilters selects exactly one lookup key for GetUser — the single
-// repo method backing GET /admin/users/:id (default) and the same route
-// with ?by=email/?by=username (see handlers.GetUser), replacing what used
-// to be three separate repo methods/routes/handlers for the same "fetch one
-// user" operation.
-type GetUserFilters struct {
-	ID       string
-	Email    string
-	Username string
 }
 
 func (r *Repo) GetUser(ctx context.Context, filters GetUserFilters) (models.User, error) {
