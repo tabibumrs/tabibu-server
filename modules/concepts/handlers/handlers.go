@@ -10,9 +10,13 @@ type Handler struct {
 	repo       repo.Repository
 	baseURL    string
 	hospitalID string
-	tomlPath   string
+	// apiKeySet reflects whether config.ConceptsConfig.APIKey was non-empty
+	// at boot — the raw key itself is never held here or returned by any
+	// handler response, only this presence flag (see GetGatewayConfig).
+	apiKeySet bool
+	tomlPath  string
 }
 
-func New(r repo.Repository, baseURL, hospitalID, tomlPath string) *Handler {
-	return &Handler{repo: r, baseURL: baseURL, hospitalID: hospitalID, tomlPath: tomlPath}
+func New(r repo.Repository, baseURL, hospitalID string, apiKeySet bool, tomlPath string) *Handler {
+	return &Handler{repo: r, baseURL: baseURL, hospitalID: hospitalID, apiKeySet: apiKeySet, tomlPath: tomlPath}
 }

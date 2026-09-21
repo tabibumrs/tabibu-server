@@ -171,14 +171,13 @@ func (s *supervisor) start(ctx context.Context, ext models.Extension) error {
 // stop sends shutdown to a single extension and removes its Conn.
 func (s *supervisor) stop(ctx context.Context, name string) {
 	gracePeriod := 30
-	if conn, ok := s.connFor(name); ok {
+	if _, ok := s.connFor(name); ok {
 		s.sendShutdown(name, gracePeriod)
 		// Give the extension its grace period before force-killing.
 		select {
 		case <-ctx.Done():
 		case <-time.After(time.Duration(gracePeriod+5) * time.Second):
 		}
-		_ = conn
 	}
 	if cancel, ok := s.cancelFns.Load(name); ok {
 		cancel.(context.CancelFunc)()

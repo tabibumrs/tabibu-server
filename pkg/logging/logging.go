@@ -14,6 +14,18 @@ import (
 	"path/filepath"
 )
 
+const (
+	// ServerLogFilename is Pine's own unstructured server-events log
+	// (github.com/BryanMwangi/pine/logger) — not opened by this package,
+	// but named here so every consumer that needs both log filenames
+	// (cmd/server.go's logger.Init call, the admin module's log backup
+	// cron job) shares one source of truth instead of duplicating the
+	// literal.
+	ServerLogFilename = "tabibu-server.log"
+	// AccessLogFilename is the JSON access log this package opens in New.
+	AccessLogFilename = "tabibu-access.log"
+)
+
 // New opens (creating if absent) <logDir>/tabibu-access.log and returns a
 // JSON slog.Logger writing to it, plus the underlying file so the caller can
 // close it during graceful shutdown.
@@ -22,7 +34,7 @@ func New(logDir string) (*slog.Logger, io.Closer, error) {
 		return nil, nil, fmt.Errorf("logging: create log directory: %w", err)
 	}
 
-	f, err := os.OpenFile(filepath.Join(logDir, "tabibu-access.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(filepath.Join(logDir, AccessLogFilename), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return nil, nil, fmt.Errorf("logging: open access log: %w", err)
 	}

@@ -29,6 +29,7 @@ type Config struct {
 	APIKeys       []APIKeyEntry   `mapstructure:"api_keys"`
 	Extension     ExtensionConfig `mapstructure:"extensions"`
 	Concepts      ConceptsConfig  `mapstructure:"concepts"`
+	Backup        BackupConfig    `mapstructure:"backup"`
 	Version       string          `mapstructure:"version"`
 	// ConfigFilePath is the toml file Load() actually read (or would have
 	// read, if the auto-discovery path found one), not read from the file
@@ -126,30 +127,49 @@ type ExtensionConfig struct {
 	DevPaths          []string `mapstructure:"dev_paths"`
 }
 
-// ConceptsConfig holds connection settings for the external Concept Gateway
-// integration (fetch/seed logic is out of scope here — this struct only
-// carries how to reach it). BaseURL and HospitalID are non-secret and live
-// in tabibu.toml. APIKey is a bearer credential and, per this file's header
-// convention, is populated only from TABIBU_CONCEPTS_API_KEY (or the
-// CONCEPT_GATEWAY_API_KEY legacy alias) — it must never be written to
-// tabibu.toml.
+// ConceptsConfig holds how to reach the external Concept Gateway. BaseURL
+// and HospitalID are non-secret, in tabibu.toml. APIKey prefers
+// TABIBU_CONCEPTS_API_KEY (or legacy CONCEPT_GATEWAY_API_KEY), which always
+// wins over the file — but for remote deployments with no env/file access,
+// modules/concepts's gateway-config endpoint can instead write api_key into
+// tabibu.toml directly (mode 0600), the same exception made for [[api_keys]].
 type ConceptsConfig struct {
 	BaseURL    string `mapstructure:"base_url"`
 	HospitalID string `mapstructure:"hospital_id"`
 	APIKey     string `mapstructure:"api_key"`
 }
 
-// Load reads configuration from the TOML config file (cfgFile, or auto-
-// discovered at ./tabibu.toml / /etc/tabibu/tabibu.toml) and from env vars
-// (which always override the file). Old env var names (PORT, DB_URL, …) are
-// mapped via BindEnv so existing .env files and Docker Compose environments
-// need no changes.
-// Load reads configuration for the given mode. When dev=true (i.e. the --dev
-// flag was passed to the CLI), it loads a .env file from the current directory
-// into the OS environment before Viper reads it — so dev workflows that keep
-// secrets in .env continue to work with a single explicit flag. In all other
-// modes (CI, Docker, production) env vars come from the process environment
-// directly and .env is never loaded, which is the safer default.
+// BackupConfig holds settings for the admin module's two opt-in cron jobs —
+// Postgres DB backups (via PgDumpPath) and log cleanup/rotation-to-backup.
+// Both are disabled by default and share Dir/RetentionDays/PgDumpPath.
+type BackupConfig struct {
+	// Dir is the ObjectStore key prefix backups are written under, split
+	// further into "<Dir>/db" and "<Dir>/logs".
+	Dir string `mapstructure:"dir"`
+	// RetentionDays is how long a backup is kept before the retention sweep
+	// deletes it (and its backup_records row).
+	RetentionDays int `mapstructure:"retention_days"`
+	// PgDumpPath is passed directly to exec.Command: a bare name (the
+	// default, "pg_dump") is resolved via $PATH; an absolute/relative path
+	// is used as-is. No separate lookup step is needed for either case.
+	PgDumpPath string `mapstructure:"pg_dump_path"`
+
+	DBBackupEnabled       bool          `mapstructure:"db_backup_enabled"`
+	DBBackupIntervalHours int           `mapstructure:"db_backup_interval_hours"`
+	DBBackupInterval      time.Duration `mapstructure:"-"`
+
+	LogBackupEnabled       bool          `mapstructure:"log_backup_enabled"`
+	LogBackupIntervalHours int           `mapstructure:"log_backup_interval_hours"`
+	LogBackupInterval      time.Duration `mapstructure:"-"`
+}
+
+// Load reads configuration from the TOML config file (cfgFile, or
+// auto-discovered at ./tabibu.toml / /etc/tabibu/tabibu.toml), then from
+// env vars, which always override the file. Old env var names (PORT,
+// DB_URL, …) are mapped via BindEnv so existing .env/Docker Compose setups
+// need no changes. When dev is true (--dev flag), a .env file from the
+// current directory is loaded into the OS environment first; other modes
+// (CI, Docker, production) read only the process environment.
 func Load(cfgFile string, dev bool) *Config {
 	if dev {
 		_ = godotenv.Load(".env") // missing file is silently ignored
@@ -250,9 +270,16 @@ func Load(cfgFile string, dev bool) *Config {
 	v.SetDefault("notifications.escalation_interval_hours", 1)
 	v.SetDefault("extensions.data_dir", "./data/extensions")
 	v.SetDefault("extensions.registry_url", "")
-	v.SetDefault("extensions.auto_update", false)
+	v.SetDefault("extensions.auto_update", true)
 	v.SetDefault("concepts.base_url", "")
 	v.SetDefault("concepts.hospital_id", "")
+	v.SetDefault("backup.dir", "backup")
+	v.SetDefault("backup.retention_days", 30)
+	v.SetDefault("backup.pg_dump_path", "pg_dump")
+	v.SetDefault("backup.db_backup_enabled", false)
+	v.SetDefault("backup.db_backup_interval_hours", 24)
+	v.SetDefault("backup.log_backup_enabled", false)
+	v.SetDefault("backup.log_backup_interval_hours", 24)
 
 	// ── Unmarshal ─────────────────────────────────────────────────────────────
 	var cfg Config
@@ -267,11 +294,12 @@ func Load(cfgFile string, dev bool) *Config {
 		cfg.Server.PublicBaseURL = "http://localhost:" + cfg.Server.Port
 	}
 
-	// Convert integer hour/second fields to time.Duration
 	cfg.Auth.TokenTTL = time.Duration(cfg.Auth.TokenTTLHours) * time.Hour
 	cfg.Offline.RetryInterval = time.Duration(cfg.Offline.RetrySeconds) * time.Second
 	cfg.Notifications.EscalationThreshold = time.Duration(cfg.Notifications.ThresholdHours) * time.Hour
 	cfg.Notifications.EscalationInterval = time.Duration(cfg.Notifications.IntervalHours) * time.Hour
+	cfg.Backup.DBBackupInterval = time.Duration(cfg.Backup.DBBackupIntervalHours) * time.Hour
+	cfg.Backup.LogBackupInterval = time.Duration(cfg.Backup.LogBackupIntervalHours) * time.Hour
 	cfg.Version = CurrentVersion
 	cfg.ConfigFilePath = v.ConfigFileUsed()
 	if cfg.ConfigFilePath == "" {

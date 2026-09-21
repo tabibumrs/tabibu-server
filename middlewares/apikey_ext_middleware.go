@@ -9,14 +9,10 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// AuthenticateExtAPIKey returns a pine.Handler for use as inline per-route
-// middleware on the extension token-exchange endpoint. It validates the bearer
-// token as a currently-active extension API key (generated per-spawn, revoked
-// on exit), stores Claims{UserID: SystemUserID, Subject: extName} in Locals,
-// and calls c.Next().
-//
-// Extension API keys are intentionally scoped to only this one endpoint — they
-// cannot authenticate any other /v1 or /v1/api route.
+// AuthenticateExtAPIKey validates a per-spawn extension API key (revoked on
+// exit) and stores Claims{UserID: SystemUserID, Subject: extName}. Scoped
+// intentionally to only the token-exchange endpoint — it can't authenticate
+// any other /v1 route.
 func AuthenticateExtAPIKey(owner func(string) (string, bool)) pine.Middleware {
 	return func(next pine.Handler) pine.Handler {
 		return func(c *pine.Ctx) error {

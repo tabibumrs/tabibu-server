@@ -203,11 +203,9 @@ const spinnerVerbThreshold = 10 * time.Second
 // spinnerVerbThreshold.
 const spinnerVerbInterval = 5 * time.Second
 
-// defaultSpinnerVerbs are shown once a spinner has been active past
-// spinnerVerbThreshold, replacing whatever static text it started with (or
-// filling in for none). Deliberately generic/network-agnostic — StartSpinner
-// is shared infrastructure wrapping all kinds of requests, not just one
-// specific operation, so these can't name what's actually happening.
+// defaultSpinnerVerbs replace the spinner's static text past
+// spinnerVerbThreshold. Kept generic since StartSpinner wraps all kinds of
+// requests, not one specific operation.
 var defaultSpinnerVerbs = []string{
 	"Still working",
 	"Hang tight",
@@ -219,19 +217,12 @@ var defaultSpinnerVerbs = []string{
 	"Won't be much longer",
 }
 
-// StartSpinner starts a Braille spinner on stderr and returns a stop
-// function. The stop function takes an optional success flag — defaulting
-// to true so existing callers doing stopSpinner() need no rewiring — and
-// renders "✓" on success or "✗" on failure (stopSpinner(false)) as the
-// final line. It blocks until the spinner goroutine has cleared the line,
-// and is safe to call more than once (later calls are no-ops).
-// No-ops when stderr is not a TTY (e.g. piped output, CI).
-//
-// If text is given, it's shown immediately alongside the spinner frame. If
-// it's omitted, only the bare frame is shown. Either way, once the spinner
-// has been running longer than spinnerVerbThreshold, it switches to cycling
-// through defaultSpinnerVerbs — the caller's text (or the lack of any) was
-// evidently not going to cover a wait this long.
+// StartSpinner starts a Braille spinner on stderr; returns a stop function
+// (optional success bool, default true) that prints "✓"/"✗", blocks until
+// the spinner clears, and is safe to call more than once. No-ops when
+// stderr isn't a TTY. Past spinnerVerbThreshold it drops the caller's text
+// and cycles defaultSpinnerVerbs instead, since static text can't cover an
+// indefinite wait.
 func StartSpinner(text ...string) func(success ...bool) {
 	noop := func(...bool) {}
 	if !isatty.IsTerminal(os.Stderr.Fd()) {
@@ -289,12 +280,9 @@ func StartSpinner(text ...string) func(success ...bool) {
 }
 
 // StartProgress renders a full-terminal-width "Progress: [ NN%] [bar]" line
-// on stderr, redrawn in place via the same \r\033[K idiom as StartSpinner.
-// label is printed once as a static header line above it (so the caller can
-// say what's currently happening — the bar itself always just says
-// "Progress:"). Bar width adapts to the live terminal width (falls back to
-// 80 columns if it can't be determined, e.g. not a TTY). No-ops when stderr
-// is not a TTY or total <= 0.
+// on stderr, redrawn in place; label is a static header printed once above
+// it. Bar width follows the live terminal width (falls back to 80 cols).
+// No-ops when stderr isn't a TTY or total <= 0.
 func StartProgress(label string, total int) func(done int) {
 	if !isatty.IsTerminal(os.Stderr.Fd()) || total <= 0 {
 		return func(int) {}
@@ -395,31 +383,16 @@ func IsURL(s string) bool {
 	return len(s) >= 7 && (s[:7] == "http://" || (len(s) >= 8 && s[:8] == "https://"))
 }
 
-// PrintJSON writes the response body to cmd's stdout on success, or returns
-// an error extracted from the JSON {"error": "..."} body on failure.
-// Use this for CLI commands that need to display the returned resource.
+// PrintJSON writes the response body to cmd's stdout on success, or an error
+// extracted from {"error": "..."} on failure.
 //
-// If the caller passed --extract <key>[,<key>...] (a persistent root flag —
-// see cmd/cmd.go), only those dot-path key(s) are printed instead of the
-// full body. Never applies to an error response.
-//
-// If the caller also passed --output <file>.json (also persistent on root),
-// the (possibly --extract'd) body is written to that file instead of
-// stdout. An --output value that doesn't end in .json is treated as
-// malformed: it's ignored (with a stderr warning) and output falls back to
-// stdout, same as if --output had never been passed. A valid .json path
-// that fails to write (bad directory, permissions, ...) is a real error,
-// returned normally — that's an environment problem, not a naming mistake.
-//
-// If the caller also passed --raw alongside exactly one --extract key that
-// resolves to a scalar (string/number/bool), the value is printed bare — no
-// quotes, no trailing newline, no indentation — and everything below
-// (indenting, --output) is skipped. This is for command substitution:
-// $(tabibu ... --extract data[0].id --raw) drops straight into another
-// command's flag with no need to strip JSON quoting by hand. --raw is a
-// silent no-op (falls through to the normal path) for a compound
-// (object/array) result, multiple --extract keys, or no --extract at all —
-// there's no single scalar to print bare in those cases.
+// --extract <key>[,...] prints only those dot-path values instead of the
+// full body (never applied to errors). --output <file>.json writes the
+// (possibly extracted) body to a file instead of stdout; a non-.json path is
+// ignored with a stderr warning, while a valid path that fails to write is a
+// real error. --raw with exactly one scalar --extract result prints it bare
+// (no quotes/newline) for command substitution; it's a silent no-op for any
+// compound/multi-key/absent --extract.
 func PrintJSON(cmd *cobra.Command, resp *http.Response) error {
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
@@ -484,12 +457,9 @@ func isJSONFilename(path string) bool {
 	return strings.EqualFold(filepath.Ext(path), ".json")
 }
 
-// extractKeys pulls each dot-path in keys out of a JSON response body.
-// A single key returns that value alone; multiple keys return a
-// {"<path>": <value>, ...} object keyed by the requested paths, so the
-// caller can tell which value came from which path. An unresolvable path
-// is an error, never a silent omission — a typo'd --extract should fail
-// loudly, not print nothing.
+// extractKeys pulls each dot-path in keys out of a JSON body: a single key
+// returns that value alone, multiple keys return a {"<path>": <value>, ...}
+// object. An unresolvable path is a loud error, never a silent omission.
 func extractKeys(body []byte, keys []string) ([]byte, error) {
 	var root any
 	if err := json.Unmarshal(body, &root); err != nil {
@@ -519,15 +489,11 @@ func extractKeys(body []byte, keys []string) ([]byte, error) {
 // — e.g. the "[0]" in "data[0]" or the two groups in "data[0][1]".
 var bracketIndexRe = regexp.MustCompile(`\[(\d+)\]`)
 
-// splitSegment splits one dot-separated path segment into its leading key
-// (e.g. "data" from "data[0]"; empty if the segment is only brackets, e.g. a
-// hypothetical "[0]" segment) and zero or more trailing array indices (e.g.
-// []int{0} from "data[0]", []int{0, 1} from "data[0][1]"). A segment with no
-// brackets at all (e.g. "data" or a bare "0") returns it unchanged as key
-// with no indices — extractPath below still treats a bare-numeric key as an
-// array index when the current value is an array, so the older dot-only
-// form (--extract data.0.id) keeps working unchanged alongside the new
-// bracket form (--extract data[0].id).
+// splitSegment splits a path segment like "data[0][1]" into key "data" and
+// indices [0,1]; a bracket-free segment returns unchanged as key with no
+// indices, since extractPath treats a bare-numeric key as an array index
+// too — keeping the old dot-only form ("data.0.id") working alongside the
+// new bracket form ("data[0].id").
 func splitSegment(seg string) (key string, indices []int, err error) {
 	key = seg
 	if i := strings.IndexByte(seg, '['); i >= 0 {
@@ -548,13 +514,10 @@ func splitSegment(seg string) (key string, indices []int, err error) {
 	return key, indices, nil
 }
 
-// extractPath walks root through path's dot-separated segments. Each
-// segment may name an object key ("data"), a bracketed array index
-// ("data[0]", "[0][1]" for a nested array), or both mixed with the older
-// bare-numeric form ("data.0" indexes an array the same as "data[0]").
-// Every array index is bounds-checked against the array's actual length
-// before use. Errors out the moment a segment can't be resolved, naming the
-// exact segment/index that failed.
+// extractPath walks root through path's dot-separated segments, each an
+// object key, a bracketed array index ("data[0]"), or the older bare-numeric
+// form ("data.0"). Indices are bounds-checked; an unresolvable segment
+// errors out naming exactly what failed.
 func extractPath(root any, path string) (any, error) {
 	cur := root
 	for seg := range strings.SplitSeq(path, ".") {

@@ -108,11 +108,13 @@ func (b *kafkaBroker) Subscribe(ctx context.Context, topic, group string, handle
 				r.CommitMessages(ctx, m)
 				failures.Delete(key)
 				logger.Error("kafka: dead-lettering after max retries: topic=", topic, " group=", group)
-				_ = b.writer.WriteMessages(ctx, kafkago.Message{
+				if err := b.writer.WriteMessages(ctx, kafkago.Message{
 					Topic: topic + ".dlq",
 					Key:   m.Key,
 					Value: m.Value,
-				})
+				}); err != nil {
+					logger.Error("kafka: dlq write failed, message lost: topic=", topic, " group=", group, " err=", err)
+				}
 				continue
 			}
 

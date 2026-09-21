@@ -23,21 +23,16 @@ type Patient struct {
 
 func (Patient) TableName() string { return "patients" }
 
-// ListFilters is ListPatients' filter set — kept next to the sibling
-// ListSortOptions/ListFilterOptions declarations below so a new Where(...)
-// clause in repo.ListPatients has an obvious local reminder to update them too.
+// ListFilters is ListPatients' filter set — kept next to
+// ListSortOptions/ListFilterOptions below as a reminder to update them too
+// when adding a field.
 //
 // VisitTypeID/DepartmentID/VisitStatus/CareSetting mirror
-// visits.ListVisitsFilters' own visit-side fields exactly (same field
-// names/enum types) — a frontend that already fetched GET /visits/types
-// and GET /enums on startup can pass the same ids/enum values here to turn
-// this into "all in-patients", "all outpatients in department X", etc.,
-// with zero extra backend surface. Resolved via a plain subquery against
-// the visits table (this file already does the same thing against persons/
-// patient_identifiers for Query/Identifier above) — patients/repo imports
-// only visits/models for the table shape, never visits/repo or
-// visits.Service, so there's no cross-module write dependency and no
-// import cycle (visits/models itself doesn't import patients).
+// visits.ListVisitsFilters' fields exactly, so a frontend can reuse the
+// same ids/enum values to filter e.g. "all outpatients in department X".
+// Resolved via a subquery against visits; patients/repo imports only
+// visits/models (never visits/repo or visits.Service), avoiding an import
+// cycle.
 type ListFilters struct {
 	Query      string
 	Identifier string
@@ -72,10 +67,8 @@ var ListFilterOptions = []listquery.FilterOption{
 }
 
 // ListPatientsIncludeOptions declares which ?include= names GET /patients
-// supports — same discovery convention as ListSortOptions/ListFilterOptions
-// above, exposed via options.includes in the list response. See
-// repo.Repo.ListPatientsWithIncludes for how each declared name here is
-// actually resolved.
+// supports, exposed via options.includes — see
+// repo.Repo.ListPatientsWithIncludes for how each is resolved.
 var ListPatientsIncludeOptions = []listquery.IncludeOption{
 	{Name: "active_visit", Label: "Patient's current active visit, if any"},
 }

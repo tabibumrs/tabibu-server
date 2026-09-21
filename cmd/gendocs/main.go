@@ -1,20 +1,12 @@
-// Command gendocs regenerates the CLI's generated documentation from the
-// live cobra command tree — docs/man/*.1 (troff, for `man tabibu`) and
-// docs/cli-reference.md (a single combined markdown reference). Never
-// hand-edit either output: update the relevant command's Short/Long/Example/
-// flags in cli/ instead and re-run `go generate ./cmd/...`.
+// Command gendocs regenerates docs/man/*.1 and docs/cli-reference.md from
+// the live cobra command tree. Never hand-edit either output — update the
+// command's Short/Long/Example/flags in cli/ and re-run
+// `go generate ./cmd/...`. Dev-time only; not part of the shipped binary.
 //
-// This is a dev-time tool, not part of the shipped tabibu binary — it's the
-// only thing in this repo that imports github.com/spf13/cobra/doc.
-//
-// Constraint for anyone writing a new command's Use/Short/Long/Example:
-// avoid "<...>" angle brackets. doc.GenManTree runs this text through a
-// markdown-to-troff converter that silently drops "<...>" as an
-// unrecognized HTML tag (confirmed: "<id>" vanishes from the rendered
-// page entirely — "--help" is unaffected, since it renders Use directly
-// with no markdown pass). Use "[optional]" for optional positional args
-// (survives fine) and an ALL-CAPS bare word for required ones — e.g.
-// "config set KEY VALUE", not "config set <key> <value>".
+// Avoid "<...>" angle brackets in Use/Short/Long/Example: doc.GenManTree's
+// markdown-to-troff pass silently drops them as an unrecognized HTML tag
+// (--help is unaffected). Use "[optional]" for optional args and an
+// ALL-CAPS bare word for required ones, e.g. "config set KEY VALUE".
 package main
 
 import (
@@ -64,12 +56,9 @@ func genMarkdown(root *cobra.Command) error {
 	return writeMarkdownReference(f, root)
 }
 
-// writeMarkdownReference writes ONE combined markdown document covering the
-// whole command tree — deliberately not cobra/doc's GenMarkdownTree (which
-// emits one file per command, mirroring the man-page tree). A single file is
-// what makes this useful as a piece of context an AI tool (or a human) can
-// read once and have the entire CLI surface, the same shape as
-// docs/roadmap.md / docs/patient_journey_backend.md.
+// writeMarkdownReference writes ONE combined markdown document (not
+// cobra/doc's GenMarkdownTree, which emits one file per command) so an AI
+// tool or human can read the entire CLI surface in one pass.
 func writeMarkdownReference(w io.Writer, root *cobra.Command) error {
 	fmt.Fprintln(w, "# Tabibu CLI Reference")
 	fmt.Fprintln(w)

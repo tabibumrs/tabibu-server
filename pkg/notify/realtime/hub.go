@@ -1,9 +1,8 @@
 // Package realtime is the WebSocket connection registry and broadcast layer
-// backing Tabibu's realtime channel (design.md §15). Pine's own websocket
-// package (github.com/BryanMwangi/pine/websocket) provides a single-connection
-// upgrade helper and file-tailing utilities, but no multi-client hub — that
-// piece lives here, structurally modeled on pkg/extension/supervisor.go's
-// `conns sync.Map` + connFor() pattern.
+// backing Tabibu's realtime channel (design.md §15) — Pine's own websocket
+// package handles single-connection upgrade/file-tailing but no multi-client
+// hub, so that piece lives here (modeled on pkg/extension/supervisor.go's
+// `conns sync.Map` pattern).
 package realtime
 
 import (
@@ -15,28 +14,22 @@ import (
 	"github.com/tabibumrs/tabibu-server/pkg/notify"
 )
 
-// ResourceChecker is the minimal per-record ACL contract the Hub needs to
-// enforce restricted_resources/resource_access_grants on a broadcast — kept
-// local (rather than importing modules.RBACChecker or pkg/rbac.Checker
-// directly) so this package's only dependency is a structural match on
-// pkg/rbac.Checker.CanAccessResource's signature. pkg/rbac itself already
-// short-circuits cheaply for the common case (an unrestricted resource is
-// one indexed lookup, not a join), so calling this per-connection per-
-// message is inexpensive for topics that opt in.
+// ResourceChecker is the minimal per-record ACL contract the Hub needs,
+// kept local (not importing pkg/rbac.Checker directly) as a structural
+// match on its CanAccessResource signature. pkg/rbac short-circuits cheaply
+// for the unrestricted case, so calling this per-connection per-message is
+// inexpensive for topics that opt in.
 type ResourceChecker interface {
 	CanAccessResource(ctx context.Context, userID string, roleID int, isSuperAdmin bool, table, id string) (bool, error)
 }
 
-// Hub is the connection registry for the realtime WebSocket channel. One Hub
-// is constructed per server process (cmd/server.go) and shared by every
-// module that needs to push a realtime message — via the narrow
-// notify.RealtimeSender interface for point-to-point sends (notifications),
-// or RegisterBroadcastTopic (topics.go) for privilege-filtered fan-out.
+// Hub is the connection registry for the realtime WebSocket channel, one
+// per server process, shared via notify.RealtimeSender (point-to-point) or
+// RegisterBroadcastTopic (privilege-filtered fan-out).
 //
-// Keyed by person_id, not user_id — see design.md's Identity note. This is
-// the same identifier notification_targets/push_notification_data already
-// use, so notification dispatch needs no extra DB lookup to call
-// IsConnected/Send.
+// Keyed by person_id, not user_id (design.md's Identity note) — the same
+// identifier notification_targets/push_notification_data use, so dispatch
+// needs no extra DB lookup.
 type Hub struct {
 	conns sync.Map // personID (string) -> *connSet
 	rbac  ResourceChecker

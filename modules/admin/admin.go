@@ -5,13 +5,16 @@ import (
 
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/limiter"
+	"github.com/tabibumrs/tabibu-server/config"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	module "github.com/tabibumrs/tabibu-server/modules"
+	admincron "github.com/tabibumrs/tabibu-server/modules/admin/cron"
 	"github.com/tabibumrs/tabibu-server/modules/admin/handlers"
 	"github.com/tabibumrs/tabibu-server/modules/admin/messaging"
 	"github.com/tabibumrs/tabibu-server/modules/admin/privileges"
 	"github.com/tabibumrs/tabibu-server/modules/admin/repo"
 	"github.com/tabibumrs/tabibu-server/modules/persons"
+	pkgcron "github.com/tabibumrs/tabibu-server/pkg/cron"
 	"github.com/tabibumrs/tabibu-server/pkg/notify/realtime"
 )
 
@@ -27,9 +30,16 @@ type Service = repo.Repository
 // Config holds admin-specific settings threaded from the top-level config.
 type Config struct {
 	// LogLocation is the directory containing tabibu-server.log and
-	// tabibu-access.log — the same value cmd/server.go passes to
-	// logger.Init/logging.New. Backs LogsWS (design.md §15 item 3).
+	// tabibu-access.log — same value cmd/server.go passes to
+	// logger.Init/logging.New. Backs LogsWS and the log backup cron job.
+	// Borrowed from config.ServerConfig rather than admin-owned (design.md §10).
 	LogLocation string
+	// DBURL is pg_dump's target DSN, borrowed from config.DBConfig.URL for
+	// the same reason as LogLocation above.
+	DBURL string
+	// BackupConfig is admin-owned outright — the two opt-in backup cron
+	// jobs' settings.
+	config.BackupConfig
 }
 
 // Deps holds this module's cross-module Service dependencies (design.md §4).
@@ -44,25 +54,27 @@ type Deps struct {
 type Module struct {
 	repo.Repository
 	messaging   *messaging.Manager
+	cron        *admincron.Manager
 	auth        module.AuthDeps
 	jwtSecret   string
 	tokenTTL    time.Duration
 	logLocation string
+
+	dbBackupEnabled   bool
+	dbBackupInterval  time.Duration
+	logBackupEnabled  bool
+	logBackupInterval time.Duration
 }
 
 var _ Service = (*Module)(nil)
 
 func New(deps module.Deps, cfg Config, d Deps) *Module {
-	// Reserved for when pkg/audit exists (design.md §22 item 4 — audit-log
-	// writing is not implemented yet, tracked separately in docs/roadmap.md
-	// Phase 4). Registering the topic now costs nothing: it's inert until a
-	// real writer starts calling broker.Publish("audit.logged", ...), at
-	// which point it's already wired through to the realtime channel with no
-	// further server-side change needed. EnvelopeType overridden to
-	// TypeAuditLog so the client can tell this apart from an ordinary
-	// update; no ResourceTable — audit log rows aren't individually
-	// restrictable. Declared here, not in pkg/notify/realtime, since audit
-	// log logic itself will live in this module.
+	// Reserved for when pkg/audit exists (design.md §22 item 4, docs/roadmap.md
+	// Phase 4) — registering the topic now costs nothing since it stays
+	// inert until a real writer calls broker.Publish("audit.logged", ...).
+	// EnvelopeType is TypeAuditLog so clients can tell it apart from an
+	// ordinary update; no ResourceTable, since audit rows aren't
+	// individually restrictable.
 	realtime.RegisterBroadcastTopics(
 		realtime.BroadcastTopic{
 			Topic:              messaging.TopicAuditLogged,
@@ -81,23 +93,41 @@ func New(deps module.Deps, cfg Config, d Deps) *Module {
 		},
 	)
 
+	r := repo.New(deps.DB, d.Persons)
 	return &Module{
-		Repository:  repo.New(deps.DB, d.Persons),
+		Repository:  r,
 		messaging:   messaging.New(deps.Broker),
+		cron:        admincron.New(r, deps.Store, cfg.DBURL, cfg.LogLocation, cfg.BackupConfig),
 		auth:        deps.Auth,
 		jwtSecret:   deps.Auth.JWTSecret,
 		tokenTTL:    deps.Auth.TokenTTL,
 		logLocation: cfg.LogLocation,
+
+		dbBackupEnabled:   cfg.DBBackupEnabled,
+		dbBackupInterval:  cfg.DBBackupInterval,
+		logBackupEnabled:  cfg.LogBackupEnabled,
+		logBackupInterval: cfg.LogBackupInterval,
 	}
 }
 
-// SetRBAC backfills the RBAC checker built from this module after
-// construction. cmd/server.go builds rbac.New(adminModule) using the module
-// itself as the Store, so it can only exist after New returns — at which
-// point deps.Auth was already copied by value, leaving m.auth.RBAC nil.
-// Without this, any admin handler that consults m.auth.RBAC directly
-// (bypassing the super_admin short-circuit in RequirePrivilege) panics on a
-// nil checker.
+// RegisterJobs implements module.CronModule. Both backup jobs are opt-in
+// and only registered when their Enabled flag is set — a static config
+// flag known at registration time, so there's no reason to schedule a job
+// that would just tick and no-op forever.
+func (m *Module) RegisterJobs(r *pkgcron.Runner) {
+	if m.dbBackupEnabled {
+		r.Register(m.cron.DBBackupJob(m.dbBackupInterval))
+	}
+	if m.logBackupEnabled {
+		r.Register(m.cron.LogBackupJob(m.logBackupInterval))
+	}
+}
+
+// SetRBAC backfills the RBAC checker after construction — rbac.New(adminModule)
+// needs the module as its Store, so it can only exist after New returns,
+// leaving m.auth.RBAC nil until this runs. Without it, a handler consulting
+// m.auth.RBAC directly (bypassing RequirePrivilege's super_admin
+// short-circuit) panics on a nil checker.
 func (m *Module) SetRBAC(rbac module.RBACChecker) { m.auth.RBAC = rbac }
 
 func (m *Module) Name() string { return "admin" }

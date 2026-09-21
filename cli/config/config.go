@@ -87,8 +87,6 @@ distinct from the server's tabibu.toml. Stores named remote servers (URL +
 API key) so later commands can use --server production instead of passing
 the full URL and key every time. Refuses to overwrite an existing file.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cliCfg, _ := cli.LoadCLIConfig()
-			_ = cliCfg
 			home, _ := os.UserHomeDir()
 			path := home + "/.tabibu-cli.toml"
 			if _, err := os.Stat(path); err == nil {

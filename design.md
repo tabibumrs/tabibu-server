@@ -492,6 +492,24 @@ endpoint sits outside both prefixes and is public.
 7. If the module needs CLI/SDK-accessible routes: implement `RegisterAPIRoutes(*pine.Group)`.
    The same handler functions can serve both the JWT `/v1/...` and API-key `/v1/api/...` groups.
 
+### Module configuration — never duplicate a config section
+
+A module that needs settings from `config/config.go` takes the corresponding `config.XConfig`
+type directly as a `New(...)` parameter — it does **not** declare its own `Config` struct that
+hand-copies the same fields. `modules/module.go` already imports `config` for
+`AuthDeps.APIKeys *[]config.APIKeyEntry`, so this is not a new layering violation.
+
+- If the module owns 100% of a `[section]`, its constructor just takes `config.XConfig` by value
+  (e.g. `notifications.New(deps, hub, cfg.Notifications)`).
+- If it also needs a scalar that lives in a *different* section because that section serves
+  other purposes too (e.g. `config.ServerConfig.LogLocation`, which also configures the HTTP
+  port), take that as a separate plain parameter — never copy it into a second, module-owned
+  struct just to bundle it alongside the owned section.
+
+Hand-copying fields into a parallel struct is a real drift risk, not just boilerplate: it gives
+two places that can each assert their own default for the same setting, and they can silently
+diverge over time.
+
 ---
 
 ## 11. Adding a new route to an existing module

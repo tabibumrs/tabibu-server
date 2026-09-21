@@ -15,11 +15,9 @@ type IncludeOption struct {
 	Label string `json:"label"`
 }
 
-// ParseIncludes reads "?include=a,b,c" into ["a","b","c"] — blank/absent is
-// nil (a no-op downstream), blank segments and surrounding whitespace are
-// dropped. An include name that isn't declared/supported by the endpoint is
-// not validated here — same tolerant treatment an unrecognized filter param
-// already gets (never read, so never applied), not a 400.
+// ParseIncludes reads "?include=a,b,c" into ["a","b","c"]; blank/absent is
+// nil. An unrecognized include name isn't validated here — same tolerant,
+// never-applied treatment an unrecognized filter param gets, not a 400.
 func ParseIncludes(c *pine.Ctx) []string {
 	raw := strings.TrimSpace(c.Query("include"))
 	if raw == "" {

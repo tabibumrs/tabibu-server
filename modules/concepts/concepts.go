@@ -2,6 +2,7 @@ package concepts
 
 import (
 	"github.com/BryanMwangi/pine"
+	"github.com/tabibumrs/tabibu-server/config"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	module "github.com/tabibumrs/tabibu-server/modules"
 	"github.com/tabibumrs/tabibu-server/modules/concepts/handlers"
@@ -13,30 +14,29 @@ import (
 
 type Service = repo.Repository
 
-// Config holds Concept Gateway connection settings threaded from the
-// top-level config. APIKey is intentionally not here — the gateway is only
-// ever called by the CLI (tabibu concepts seed), never by this module; this
-// module only receives already-fetched rows over its own HTTP API and
-// writes them to Postgres.
-type Config struct {
-	BaseURL        string
-	HospitalID     string
-	ConfigFilePath string // path to the running server's own tabibu.toml
-}
-
 type Module struct {
 	repo.Repository
-	auth module.AuthDeps
-	cfg  Config
+	auth           module.AuthDeps
+	cfg            config.ConceptsConfig
+	configFilePath string // path to the running server's own tabibu.toml
 }
 
 var _ Service = (*Module)(nil)
 
-func New(deps module.Deps, cfg Config) *Module {
+// New constructs the concepts module. cfg.APIKey is never read for its
+// value here — the gateway itself is only ever called by the CLI (tabibu
+// concepts seed), never by this module; this module only receives
+// already-fetched rows over its own HTTP API and writes them to Postgres.
+// Its presence is checked (not its content) to report api_key_set in the
+// gateway-config endpoints. configFilePath is borrowed from the top-level
+// config.Config (not part of the [concepts] section) — needed by
+// UpdateGatewayConfig's self-rewrite feature.
+func New(deps module.Deps, cfg config.ConceptsConfig, configFilePath string) *Module {
 	return &Module{
-		Repository: repo.New(deps.DB),
-		auth:       deps.Auth,
-		cfg:        cfg,
+		Repository:     repo.New(deps.DB),
+		auth:           deps.Auth,
+		cfg:            cfg,
+		configFilePath: configFilePath,
 	}
 }
 
@@ -47,7 +47,7 @@ func (m *Module) Name() string { return "concepts" }
 func (m *Module) Service() Service { return m.Repository }
 
 func (m *Module) RegisterRoutes(v1 *pine.Group) {
-	h := handlers.New(m.Repository, m.cfg.BaseURL, m.cfg.HospitalID, m.cfg.ConfigFilePath)
+	h := handlers.New(m.Repository, m.cfg.BaseURL, m.cfg.HospitalID, m.cfg.APIKey != "", m.configFilePath)
 
 	view := v1.Group("/concepts", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, conceptprivileges.ViewConceptGateway))
 	view.Get("/gateway/config", h.GetGatewayConfig)
@@ -79,7 +79,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 // /v1/api for the CLI. API-key auth sets IsSuperAdmin=true, bypassing
 // RequirePrivilege.
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
-	h := handlers.New(m.Repository, m.cfg.BaseURL, m.cfg.HospitalID, m.cfg.ConfigFilePath)
+	h := handlers.New(m.Repository, m.cfg.BaseURL, m.cfg.HospitalID, m.cfg.APIKey != "", m.configFilePath)
 	g := v1api.Group("/concepts")
 
 	g.Get("/gateway/config", h.GetGatewayConfig)

@@ -21,11 +21,15 @@ FROM debian:bookworm-slim
 # ca-certificates is required for TLS connections to every external service:
 # RabbitMQ/Kafka over SSL, S3/SES HTTPS, Postal TLS, Twilio, Expo push.
 # Without it the Go TLS stack cannot verify server certificates and all
-# outbound SSL connections will fail.
+# outbound SSL connections will fail. postgresql-client provides pg_dump,
+# used by the admin module's opt-in DB backup cron job (disabled by default;
+# see [backup] in tabibu-example.toml) — without it that job's Run() never
+# finds a binary and stays in its logged no-op path.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
+        postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
 # Non-root service account. UID/GID 1001 avoids clashes with system accounts.

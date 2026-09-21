@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/tabibumrs/tabibu-server/config"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	module "github.com/tabibumrs/tabibu-server/modules"
 	"github.com/tabibumrs/tabibu-server/modules/extensions/cron"
@@ -19,26 +20,19 @@ import (
 // Service is the cross-module contract for extension data access.
 type Service = repo.Repository
 
-// Config holds extension-specific settings threaded from the top-level config.
-type Config struct {
-	RegistryURL       string
-	RegistryPublicKey string
-	DevPaths          []string
-}
-
-// DevMode returns true when at least one local dev extension path is configured.
-func (c Config) DevMode() bool { return len(c.DevPaths) > 0 }
-
 type Module struct {
 	repo.Repository
 	auth    module.AuthDeps
-	cfg     Config
+	cfg     config.ExtensionConfig
 	runtime pkgextension.ExtensionRuntime
 }
 
 var _ Service = (*Module)(nil)
 
-func New(deps module.Deps, cfg Config, runtime pkgextension.ExtensionRuntime) *Module {
+// devMode returns true when at least one local dev extension path is configured.
+func devMode(cfg config.ExtensionConfig) bool { return len(cfg.DevPaths) > 0 }
+
+func New(deps module.Deps, cfg config.ExtensionConfig, runtime pkgextension.ExtensionRuntime) *Module {
 	m := &Module{
 		Repository: repo.New(deps.DB),
 		auth:       deps.Auth,
@@ -51,7 +45,7 @@ func New(deps module.Deps, cfg Config, runtime pkgextension.ExtensionRuntime) *M
 func (m *Module) Name() string { return "extensions" }
 
 func (m *Module) RegisterRoutes(v1 *pine.Group) {
-	h := handlers.New(m.Repository, m.auth.RBAC, m.runtime, m.auth.JWTSecret, m.runtime.ExtJWTSecret(), m.cfg.DevMode())
+	h := handlers.New(m.Repository, m.auth.RBAC, m.runtime, m.auth.JWTSecret, m.runtime.ExtJWTSecret(), devMode(m.cfg))
 	// Capability discovery — any authenticated user; RBAC filtering happens inside the handler.
 	authed := v1.Group("", m.auth.Middleware)
 	authed.Get("/capabilities", h.GetCapabilities)
@@ -82,7 +76,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 // RegisterAPIRoutes exposes extension management on /v1/api
 // for the CLI. API-key auth sets IsSuperAdmin=true, so privilege checks pass.
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
-	h := handlers.New(m.Repository, m.auth.RBAC, m.runtime, m.auth.JWTSecret, m.runtime.ExtJWTSecret(), m.cfg.DevMode())
+	h := handlers.New(m.Repository, m.auth.RBAC, m.runtime, m.auth.JWTSecret, m.runtime.ExtJWTSecret(), devMode(m.cfg))
 
 	// Capability endpoints available on the API-key path too (IsSuperAdmin=true → all caps returned).
 	v1api.Get("/capabilities", h.GetCapabilities)
@@ -107,6 +101,7 @@ func (m *Module) RegisterJobs(r *pkgcron.Runner) {
 	r.Register(cron.AutoUpdateJob(m.Repository, cron.UpdaterConfig{
 		RegistryURL:       m.cfg.RegistryURL,
 		RegistryPublicKey: m.cfg.RegistryPublicKey,
-		DevMode:           m.cfg.DevMode(),
+		AutoUpdate:        m.cfg.AutoUpdate,
+		DevMode:           devMode(m.cfg),
 	}, m.runtime, 6*time.Hour))
 }

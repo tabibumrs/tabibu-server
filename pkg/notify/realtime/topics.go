@@ -20,22 +20,17 @@ type BroadcastTopic struct {
 	// slice containing only "") allows any authenticated connection.
 	RequiredPrivileges []string
 
-	// ResourceTable is optional ("" to skip): when set, the Hub additionally
-	// enforces per-record ACL (restricted_resources/resource_access_grants)
-	// via ResourceChecker.CanAccessResource before delivering, using the
-	// broker message's Key as the resource id — so a publishing module must
-	// set broker.Message.Key to the record's id (as modules/patients/messaging
-	// does). Without this, a broadcast only respects role-level privilege; a
-	// record an admin has individually restricted would otherwise still
-	// reach everyone who merely holds RequiredPrivileges, the same gap
-	// GET /:resource/:id's own CanAccessResource check exists to close.
+	// ResourceTable is optional ("" to skip): when set, the Hub also enforces
+	// per-record ACL via ResourceChecker.CanAccessResource, using the broker
+	// message's Key as the resource id (publisher must set broker.Message.Key
+	// accordingly) — without it, a broadcast only respects role-level
+	// privilege, missing the per-record restrictions GET /:resource/:id's
+	// own check closes.
 	ResourceTable string
 
-	// EnvelopeType is optional — defaults to TypeUpdate (envelope.go) if left
-	// "". Set it to a different registered type (e.g. TypeAuditLog) when a
-	// topic's broadcasts should be framed differently on the wire so the
-	// client can distinguish them from an ordinary update — see the admin
-	// module's audit-log registration for the one topic that does this today.
+	// EnvelopeType is optional, defaulting to TypeUpdate (envelope.go); set it
+	// (e.g. TypeAuditLog) when a topic's broadcasts need distinct wire
+	// framing — see the admin module's audit-log registration.
 	EnvelopeType string
 }
 
@@ -44,23 +39,13 @@ var (
 	registry   []BroadcastTopic
 )
 
-// RegisterBroadcastTopics declares that events already published on one or
-// more topics via the normal pkg/broker (design.md §5 — modules own their
-// own topics) should additionally be fanned out over the realtime channel.
-// Call once, typically from the owning module's New() — pass every topic the
-// module wants to broadcast in a single call rather than one call per topic
-// (e.g. the admin module registering updates for users, departments, and
-// roles together). This is the only registration entry point — even a
-// module with just one topic calls this with a single-element list, so
-// there's one API to learn rather than a singular/plural pair that can drift
-// out of sync (as happened when EnvelopeType was added). No new publish-side
-// API either way — a module keeps calling broker.Publish exactly as it
-// already does.
+// RegisterBroadcastTopics fans events already published via pkg/broker out
+// over the realtime channel too. Call once, typically from the owning
+// module's New(), passing every topic in one call — the only registration
+// entry point, so there's no singular/plural API pair to drift out of sync.
 //
-// Published payloads on a registered topic are expected to already be
-// UpdatePayload-shaped JSON (envelope.go: module, action, params, an
-// optional navigate hint, and data — never a raw table/row identifier) —
-// the hub forwards msg.Payload verbatim, it does not reshape it.
+// Payloads must already be UpdatePayload-shaped JSON (envelope.go); the hub
+// forwards msg.Payload verbatim without reshaping it.
 func RegisterBroadcastTopics(topics ...BroadcastTopic) {
 	registryMu.Lock()
 	defer registryMu.Unlock()

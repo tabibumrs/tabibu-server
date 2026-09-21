@@ -90,7 +90,27 @@ escalation_interval_hours  = 1
 # concepts for import into this deployment's concept dictionary.
 base_url    = ""
 hospital_id = ""
-# CONCEPT_GATEWAY_API_KEY (or TABIBU_CONCEPTS_API_KEY) must be in an env var, never here.
+# Preferred: set TABIBU_CONCEPTS_API_KEY (or the legacy CONCEPT_GATEWAY_API_KEY)
+# as an env var — it always overrides whatever is here. If this instance is
+# managed remotely with no file/env access, `tabibu concepts gateway set
+# --api-key ...` writes it here instead (mode 600), same as `tabibu api-key
+# create` does for server API keys below.
+# api_key = ""
+
+[backup]
+# Two opt-in, disabled-by-default cron jobs: a Postgres DB backup (pg_dump)
+# and a log cleanup/rotation-to-backup job. Both write to the same ObjectStore
+# key prefix (split into "<dir>/db" and "<dir>/logs") and share the retention
+# policy below.
+dir                        = "backup"
+retention_days             = 30
+# Bare name resolved via $PATH; set to an absolute path to use a specific
+# pg_dump binary instead.
+pg_dump_path               = "pg_dump"
+db_backup_enabled          = false
+db_backup_interval_hours   = 24
+log_backup_enabled         = false
+log_backup_interval_hours  = 24
 
 # ── API keys for CLI/SDK remote access ────────────────────────────────────────
 # Add keys via: tabibu api-key create --label "My key"

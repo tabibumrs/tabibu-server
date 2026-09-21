@@ -1473,6 +1473,22 @@ CREATE TABLE "public"."resource_access_grants" (
 );
 
 -- =============================================================================
+-- Backup records — manifest of DB/log backups written to the ObjectStore
+-- =============================================================================
+CREATE TABLE "public"."backup_records" (
+    "id"         bigserial NOT NULL,
+    "kind"       text NOT NULL,          -- 'db' | 'log'
+    "key"        text NOT NULL,          -- ObjectStore key, e.g. "backup/db/2026-09-10T030000Z.dump"
+    "size_bytes" bigint NOT NULL,
+    "status"     text NOT NULL,          -- 'ok' | 'failed'
+    "error"      text,
+    "created_at" timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY ("id")
+);
+
+CREATE INDEX "backup_records_ix_kind_created_at" ON "public"."backup_records" ("kind", "created_at");
+
+-- =============================================================================
 -- Extensions — installed third-party integrations and add-ons
 -- =============================================================================
 CREATE TABLE "public"."extensions" (
@@ -1488,7 +1504,7 @@ CREATE TABLE "public"."extensions" (
     "is_enabled"          bool        NOT NULL DEFAULT true,
     "auto_update"         bool        NOT NULL DEFAULT false,
     "stop_grace_period"   int         NOT NULL DEFAULT 30,
-    "binary_path"         text        NOT NULL DEFAULT 'bin/extension', 
+    "binary_path"         text        NOT NULL DEFAULT 'bin/extension',
     "has_ui"              bool        NOT NULL DEFAULT false,
     "ui_port"             int,
     "ui_path"             text,

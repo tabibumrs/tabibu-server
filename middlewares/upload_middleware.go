@@ -7,7 +7,7 @@ import (
 	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 )
 
-// Middleware to check if the file size is exceeds config.MaxUploadSize
+// CheckFileSize rejects uploads larger than cfg.MaxUploadSize. A zero value disables the check.
 func CheckFileSize(cfg config.StorageConfig) pine.Middleware {
 	return func(next pine.Handler) pine.Handler {
 		return func(c *pine.Ctx) error {
@@ -18,7 +18,6 @@ func CheckFileSize(cfg config.StorageConfig) pine.Middleware {
 			if err != nil {
 				return next(c)
 			}
-			// Check if the file size is exceeds config.MaxUploadSize
 			if file.Size > int64(cfg.MaxUploadSize) {
 				logger.Error("upload: file size exceeds the limit")
 				return apierr.Error(c, apierr.CodeFileTooLarge)

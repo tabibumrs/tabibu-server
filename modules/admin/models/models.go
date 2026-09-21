@@ -167,3 +167,19 @@ type ResourceAccessGrant struct {
 }
 
 func (ResourceAccessGrant) TableName() string { return "resource_access_grants" }
+
+// BackupRecord is the manifest row for a single DB or log backup written to
+// the ObjectStore — Kind distinguishes "db" from "log". Retention sweeps
+// query on (Kind, CreatedAt) to find rows past the configured retention
+// window (index backs this).
+type BackupRecord struct {
+	ID        int64     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	Kind      string    `json:"kind" gorm:"column:kind"`
+	Key       string    `json:"key" gorm:"column:key"`
+	SizeBytes int64     `json:"size_bytes" gorm:"column:size_bytes"`
+	Status    string    `json:"status" gorm:"column:status"`
+	Error     *string   `json:"error,omitempty" gorm:"column:error"`
+	CreatedAt time.Time `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+}
+
+func (BackupRecord) TableName() string { return "backup_records" }

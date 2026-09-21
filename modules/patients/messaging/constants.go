@@ -1,13 +1,10 @@
 package messaging
 
 const (
-	// TopicPatientUpdates carries realtime.UpdatePayload-shaped JSON for the
-	// generic realtime channel (design.md §22). Action is discriminated
-	// inside the payload (e.g. "created"), so future patient-related
-	// realtime events reuse this same topic rather than minting a new one
-	// per action. Welcome email/SMS no longer goes through this module's own
-	// topic — PublishPatientRegistered publishes a NotificationRequest on
-	// the notifications module's own topic instead (design.md §13).
+	// TopicPatientUpdates carries realtime.UpdatePayload-shaped JSON; action
+	// is discriminated inside the payload (e.g. "created") so new patient
+	// events reuse this topic instead of minting one per action. Welcome
+	// email/SMS goes through the notifications module's own topic, not this one.
 	TopicPatientUpdates = "patients.updates"
 
 	// GroupPersonUpdateHandler is the consumer group for this module's own

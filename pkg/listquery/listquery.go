@@ -36,11 +36,9 @@ func ParseUintQuery(s string) (int, error) {
 	return n, nil
 }
 
-// SortOrder is a typed asc/desc value. Kept in this package rather than
-// pkg/enums — pkg/enums is reserved for actual PostgreSQL enum types
-// (tabibu_schema.sql); SortOrder is an HTTP-layer concept with no DB column
-// behind it. UnmarshalJSON follows the same lenient, case-insensitive
-// pattern as pkg/enums types for consistency.
+// SortOrder is a typed asc/desc value, kept here rather than pkg/enums since
+// it's an HTTP-layer concept with no DB column behind it (pkg/enums is only
+// for actual Postgres enum types).
 type SortOrder string
 
 const (
@@ -76,20 +74,14 @@ func (p Params) Limit() int  { return p.PerPage }
 func (p Params) Offset() int { return (p.Page - 1) * p.PerPage }
 
 // ParseParams reads page/per_page/sort/order from the request's query
-// string. sortable lists the public field names valid for ?sort= on this
-// endpoint — the caller's own whitelist. Repo code must still map the
-// validated Sort value to a concrete SQL column via a lookup (never format
-// it directly into a query), even though it's already whitelisted here —
-// belt and suspenders against injection.
+// string; sortable is the caller's whitelist of valid ?sort= values. Repo
+// code must still map Sort to a SQL column via lookup, never format it
+// directly, even though it's already whitelisted — belt and suspenders
+// against injection. The returned error, when non-nil, is already an
+// apierr-coded response written to c — callers just `return err`.
 //
-// defaultSort/defaultOrder apply when the caller omits them. The returned
-// error, when non-nil, is already an apierr-coded response written to c —
-// callers just `return err` (matching the h.Error(...) call-site idiom).
-//
-// The validation itself lives in parseParams below, decoupled from *pine.Ctx
-// so it's unit-testable directly — pine.Ctx has no public constructor, so a
-// test outside this package/pine itself can't build one to exercise this
-// through ParseParams.
+// Validation lives in parseParams below, decoupled from *pine.Ctx (which
+// has no public constructor) so it's unit-testable directly.
 func ParseParams(c *pine.Ctx, sortable []string, defaultSort string, defaultOrder SortOrder) (Params, error) {
 	p, code := parseParams(c.Query("page"), c.Query("per_page"), c.Query("sort"), c.Query("order"), sortable, defaultSort, defaultOrder)
 	if code != "" {
@@ -142,11 +134,9 @@ func parseParams(rawPage, rawPerPage, rawSort, rawOrder string, sortable []strin
 	return Params{Page: page, PerPage: perPage, Sort: sort, Order: order}, ""
 }
 
-// FieldType is the closed vocabulary FilterOption.Type and SortOption.Type
-// draw from — declared here, not pkg/enums, since these describe HTTP
-// list-query response metadata (what a UI should render), not a Postgres
-// enum column. Named so a new *FilterOptions/*SortOptions declaration reaches
-// for e.g. FieldTypeString instead of inventing its own ad hoc string.
+// FieldType is the closed vocabulary FilterOption.Type/SortOption.Type draw
+// from — declared here, not pkg/enums, since it describes UI metadata, not
+// a Postgres enum column.
 type FieldType string
 
 const (
@@ -177,13 +167,10 @@ type SortOption struct {
 	Label string    `json:"label"`
 }
 
-// TableNamer is implemented by every domain model per design.md §7's GORM
-// convention (`func (X) TableName() string`). NewPage/NewData use it to
-// auto-populate ResourceTable below — callers never pass a table name
-// string by hand, so it can never drift from the model's actual GORM
-// table, and a projection struct that embeds a domain model (e.g. admin's
-// UserWithPerson embedding models.User) gets it for free via Go's method
-// promotion.
+// TableNamer is implemented by every domain model (design.md §7's GORM
+// `TableName() string` convention). NewPage/NewData use it to
+// auto-populate ResourceTable so it can never drift from hand-typed names;
+// a struct embedding a domain model gets it for free via method promotion.
 type TableNamer interface {
 	TableName() string
 }
@@ -199,14 +186,10 @@ func resourceTableOf[T any](v T) string {
 	return ""
 }
 
-// Meta is the metadata portion of a list response: pagination state plus
-// ResourceTable — the GORM table each row belongs to (see TableNamer
-// above), e.g. "patients". A client passes ResourceTable straight to
-// POST /admin/resources/:table/:id/restrict to restrict one row.
-// Empty/omitted for endpoints with no single backing table. Kept inside
-// Meta (not a sibling field of Options) so it sits at the same nesting
-// depth as DataMeta.ResourceTable below — both are ultimately "the
-// resource_table key inside this response's meta object."
+// Meta is a list response's metadata: pagination state plus ResourceTable
+// (the GORM table each row belongs to, e.g. "patients") — a client passes
+// it to POST /admin/resources/:table/:id/restrict. Empty for endpoints with
+// no single backing table.
 type Meta struct {
 	Page          int    `json:"page"`
 	PerPage       int    `json:"per_page"`
@@ -226,10 +209,8 @@ type Options struct {
 }
 
 // Page is the full {data, options} response envelope every List* repo
-// method returns — one generic type, never a per-endpoint wrapper struct.
-// Included is set separately by handlers that support ?include= (see
-// include.go) — never populated by NewPage itself, so every existing
-// caller's response is unaffected.
+// method returns. Included is set separately by ?include= handlers
+// (include.go), never by NewPage, so existing callers are unaffected.
 type Page[T any] struct {
 	Data     []T                       `json:"data"`
 	Options  Options                   `json:"options"`
@@ -265,11 +246,9 @@ type DataMeta struct {
 }
 
 // Data is the {data, meta} envelope every single-record Get<X> handler
-// returns (mirroring Page's {data, options} shape for list endpoints) —
-// see design.md §21. Only for handlers that fetch and return exactly one
-// domain model instance; a computed/aggregate response (GetVitals,
-// GetCapabilities) is returned bare instead, since it has no single
-// backing table row a client could restrict.
+// returns (design.md §21). Only for a single domain model instance; a
+// computed/aggregate response (GetVitals, GetCapabilities) is returned bare
+// instead, since it has no backing table row a client could restrict.
 type Data[T any] struct {
 	Data T        `json:"data"`
 	Meta DataMeta `json:"meta"`

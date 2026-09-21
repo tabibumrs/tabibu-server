@@ -29,15 +29,12 @@ var logFiles = map[string]string{
 	"access": "tabibu-access.log", // structured JSON request log (pkg/logging)
 }
 
-// logsWatcher owns one admin logs-ws connection for its whole lifetime,
-// switchable between tabibu-server.log and tabibu-access.log on the same
-// socket. Pine's own websocket.WatchFile can't support this: it exclusively
-// reads (and discards the content of) every inbound frame itself, so a
-// client control message would never reach handler code. This type owns the
-// connection's one and only reader instead, and streams whichever file is
-// currently selected using websocket.Watch — the same fsnotify-over-a-
-// directory primitive WatchFile/WatchFolder are themselves built on
-// (design.md §15 item 3).
+// logsWatcher owns one admin logs-ws connection, switchable between
+// tabibu-server.log and tabibu-access.log on the same socket. Pine's
+// websocket.WatchFile can't support this — it consumes every inbound frame
+// itself, so a client control message would never reach handler code — so
+// this type owns the connection's reader instead and streams via
+// websocket.Watch directly.
 type logsWatcher struct {
 	conn   *websocket.Conn
 	logDir string
@@ -51,20 +48,15 @@ func newLogsWatcher(conn *websocket.Conn, logDir string) *logsWatcher {
 	return &logsWatcher{conn: conn, logDir: logDir, current: "server"}
 }
 
-// LogsWS streams the server's own log files to an admin over WebSocket,
-// switchable between tabibu-server.log and tabibu-access.log on one
-// connection by sending {"file": "server"|"access"} — no reconnect needed.
+// LogsWS streams tabibu-server.log/tabibu-access.log to an admin over one
+// WebSocket connection, switchable via {"file": "server"|"access"}.
 // GET /v1/admin/logs/ws?token=<jwt>.
 //
-// Auth does not chain the standard m.auth.Middleware-based /admin groups
-// (viewUsers/manageUsers/etc. in modules/admin/admin.go) the way the rest of
-// admin's routes do — that middleware only ever looks at the Authorization
-// header/cookie, not a query param, and a browser cannot set headers on a WS
-// handshake. This route does its own manual ?token= auth + admin:logs:view
-// privilege check instead, resolved before the upgrade (so a rejected caller
-// gets a clean HTTP error, not an upgrade immediately followed by a close) —
-// mirroring pkg/notify/realtime.Handler and the extension module's
-// ProxyUI/LogsWS.
+// Bypasses the standard admin middleware (which only reads the Authorization
+// header/cookie, not a query param) since a browser can't set headers on a
+// WS handshake — does its own ?token= auth + admin:logs:view check before
+// the upgrade, so a rejected caller gets a clean HTTP error instead of
+// upgrade-then-close (mirrors pkg/notify/realtime.Handler).
 func (h *Handler) LogsWS(c *pine.Ctx) error {
 	tok := c.Query("token")
 	if tok == "" {
@@ -99,13 +91,11 @@ func (h *Handler) LogsWS(c *pine.Ctx) error {
 	return wsHandler(c)
 }
 
-// readControlMessages is this connection's one and only reader. It parses
-// every inbound frame as {"file": "server"|"access"} and, on a valid switch,
-// updates the currently-streamed file and immediately resends its tail —
-// matching WatchFile's own on-connect UX so switching feels like a fresh
-// watch, not silence until the next write. Unrecognized files and malformed
-// frames are ignored rather than treated as an error. Closing done (on
-// disconnect) also stops websocket.Watch, since both share the same channel.
+// readControlMessages is this connection's one reader: parses inbound
+// {"file": "server"|"access"} frames, switches the streamed file and
+// resends its tail (matching WatchFile's on-connect UX). Unrecognized or
+// malformed frames are ignored. Closing done also stops websocket.Watch,
+// since both share the same channel.
 func (lw *logsWatcher) readControlMessages(done chan struct{}) {
 	defer close(done)
 	for {

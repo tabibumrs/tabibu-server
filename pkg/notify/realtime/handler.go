@@ -13,25 +13,16 @@ import (
 	"github.com/tabibumrs/tabibu-server/pkg/auth"
 )
 
-// Handler returns the Pine route handler for the primary realtime WebSocket
-// endpoint (design.md §15) — mounted by the notifications module at
-// GET /v1/notifications/realtime/ws. Built on Pine's own websocket.New, the
-// same upgrade primitive used elsewhere in this codebase.
+// Handler returns the WebSocket route handler for
+// GET /v1/notifications/realtime/ws (design.md §15).
 //
-// Auth is via ?token= — a browser cannot set headers on a WS handshake, the
-// same constraint and pattern already used by the extension module's
-// ProxyUI/LogsWS — falling back to Authorization: Bearer for clients that
-// can set it. Validated with the normal app JWT (auth.ParseToken), not an
-// extension token, and resolved *before* the WebSocket upgrade happens
-// (websocket.New's returned handler is called directly here rather than
-// registered as the route itself) so an unauthenticated caller gets a clean
-// HTTP error instead of an upgrade immediately followed by a close.
+// Auth is via ?token= (a browser can't set headers on the WS handshake),
+// falling back to Authorization: Bearer; validated with the normal app JWT
+// *before* the upgrade so an unauthenticated caller gets a clean HTTP error
+// instead of upgrade-then-close.
 //
-// The connection registers under claims.PersonID, and caches claims.RoleID's
-// resolved privilege list once at connect time so privilege-filtered
-// broadcast (topics.go) never hits the DB per message — a role's privileges
-// changing mid-session take effect on reconnect, the same staleness window
-// the HTTP JWT itself already has.
+// Privileges are cached once at connect so broadcast filtering (topics.go)
+// skips a DB hit per message — a role change takes effect only on reconnect.
 func Handler(h *Hub, rbac module.RBACChecker, jwtSecret string) pine.Handler {
 	return func(c *pine.Ctx) error {
 		tok := c.Query("token")
@@ -67,13 +58,10 @@ func Handler(h *Hub, rbac module.RBACChecker, jwtSecret string) pine.Handler {
 	}
 }
 
-// runConnection owns the connection until it closes: a background ping
-// ticker for keepalive, and a blocking read loop that both detects
-// disconnects (gorilla dispatches pong control frames transparently during
-// ReadMessage) and parses inbound frames as Envelope. No inbound type is
-// handled yet — see envelope.go's TypePing — unknown/unrecognized types are
-// ignored rather than treated as an error, so the wire protocol can grow a
-// real client→server type later without breaking older clients.
+// runConnection owns the connection until it closes, running a keepalive
+// ping ticker plus a blocking read loop that parses inbound Envelopes.
+// Unknown/unhandled types are ignored rather than erroring, so the wire
+// protocol can grow new client->server types without breaking old clients.
 func runConnection(c *Conn) {
 	done := make(chan struct{})
 	defer close(done)

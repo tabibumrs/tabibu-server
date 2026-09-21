@@ -6,7 +6,9 @@ import (
 
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/logger"
+	"github.com/tabibumrs/tabibu-server/config"
 	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/notifications/cron"
 	"github.com/tabibumrs/tabibu-server/modules/notifications/handlers"
 	"github.com/tabibumrs/tabibu-server/modules/notifications/messaging"
 	"github.com/tabibumrs/tabibu-server/modules/notifications/repo"
@@ -18,30 +20,10 @@ import (
 // Service is the cross-module contract for notification data access.
 type Service = repo.Repository
 
-// Config holds notifications-specific settings. All fields have safe defaults —
-// a zero-value Config is valid and will use the documented defaults.
-type Config struct {
-	// EscalationThreshold is how long a push/SMS notification must be unread
-	// before it is escalated to email. Defaults to 12 hours.
-	EscalationThreshold time.Duration
-
-	// EscalationInterval is how often the escalation cron job runs. Defaults to 1 hour.
-	EscalationInterval time.Duration
-}
-
-func (c Config) withDefaults() Config {
-	if c.EscalationThreshold == 0 {
-		c.EscalationThreshold = 12 * time.Hour
-	}
-	if c.EscalationInterval == 0 {
-		c.EscalationInterval = time.Hour
-	}
-	return c
-}
-
 type Module struct {
 	repo.Repository
 	messaging           *messaging.Manager
+	cron                *cron.Manager
 	hub                 *realtime.Hub
 	auth                module.AuthDeps
 	escalationThreshold time.Duration
@@ -57,12 +39,12 @@ var _ Service = (*Module)(nil)
 // deps.Realtime (the narrow notify.RealtimeSender interface used for
 // dispatch), this module also needs the concrete *Hub to mount the
 // WebSocket route itself. See design.md §15.
-func New(deps module.Deps, hub *realtime.Hub, cfg Config) *Module {
-	cfg = cfg.withDefaults()
+func New(deps module.Deps, hub *realtime.Hub, cfg config.NotificationsConfig) *Module {
 	r := repo.New(deps.DB)
 	return &Module{
 		Repository:          r,
 		messaging:           messaging.New(r, deps.Email, deps.SMS, deps.Push, deps.Realtime),
+		cron:                cron.New(r, deps.Email),
 		hub:                 hub,
 		auth:                deps.Auth,
 		escalationThreshold: cfg.EscalationThreshold,
@@ -99,5 +81,5 @@ func (m *Module) RegisterSubscriptions(ctx context.Context, b broker.Broker) {
 
 // RegisterJobs implements module.CronModule.
 func (m *Module) RegisterJobs(r *pkgcron.Runner) {
-	r.Register(m.messaging.EscalationJob(m.escalationThreshold, m.escalationInterval))
+	r.Register(m.cron.EscalationJob(m.escalationThreshold, m.escalationInterval))
 }

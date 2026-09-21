@@ -1,9 +1,7 @@
-// Package privileges provides the global privilege registry and built-in policy catalog.
-//
-// Each module calls Register() from its own privileges package init() to declare
-// the privilege strings it owns. The admin module aggregates these via All() and
-// AllPolicies() so the UI can display every available privilege and apply named
-// policies without relying on hardcoded lists.
+// Package privileges provides the global privilege registry and built-in
+// policy catalog. Each module calls Register() from its own init() to
+// declare privilege strings it owns; admin aggregates via All()/AllPolicies()
+// so the UI can display them without hardcoded lists.
 package privileges
 
 import "sort"
@@ -103,16 +101,12 @@ func GetPolicy(name string) (Policy, bool) {
 	return Policy{}, false
 }
 
-// builtinPolicies is the catalog of named policies.
-//
-// Module-derived policies (modules != nil) require no updates when a new module
-// registers its privileges — the resolve step picks them up automatically.
-// Explicit policies (modules == nil, privileges set) are used where the privilege
-// set cuts across modules in a non-obvious way (e.g. read-only cross-cutting).
-//
-// To add a new policy, append a policyDef here. To add a new module and have
-// existing module-derived policies cover it automatically, ensure the module's
-// privileges package calls Register() in its init().
+// builtinPolicies is the catalog of named policies. Module-derived policies
+// (modules != nil) pick up new privileges automatically when a module
+// registers; explicit policies (privileges set) are for sets that cut
+// across modules in a non-obvious way (e.g. read-only cross-cutting). A new
+// module is covered automatically as long as its privileges package calls
+// Register() in its init().
 var builtinPolicies = []policyDef{
 	{
 		name:        "SystemAdministrator",

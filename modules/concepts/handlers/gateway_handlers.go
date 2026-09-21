@@ -11,22 +11,25 @@ import (
 type gatewayConfigResponse struct {
 	BaseURL         string `json:"base_url"`
 	HospitalID      string `json:"hospital_id"`
+	APIKeySet       bool   `json:"api_key_set"`
 	RestartRequired bool   `json:"restart_required,omitempty"`
 	Note            string `json:"note,omitempty"`
 }
 
-// GetGatewayConfig returns the live in-memory base_url/hospital_id — never
-// the api_key, which is env-var-only and never read from tabibu.toml at all.
+// GetGatewayConfig returns the live in-memory base_url/hospital_id, plus
+// whether an api_key is configured — never the key itself.
 func (h *Handler) GetGatewayConfig(c *pine.Ctx) error {
 	return c.JSON(gatewayConfigResponse{
 		BaseURL:    h.baseURL,
 		HospitalID: h.hospitalID,
+		APIKeySet:  h.apiKeySet,
 	})
 }
 
 type updateGatewayConfigRequest struct {
 	BaseURL    string `json:"base_url"`
 	HospitalID string `json:"hospital_id"`
+	APIKey     string `json:"api_key,omitempty"`
 }
 
 // UpdateGatewayConfig rewrites the [concepts] section of the running
@@ -45,16 +48,23 @@ func (h *Handler) UpdateGatewayConfig(c *pine.Ctx) error {
 		return h.Error(c, apierr.CodeInvalidConceptGatewayURL)
 	}
 
-	if err := tomlconfig.SetKeys(h.tomlPath, "concepts", map[string]string{
+	kv := map[string]string{
 		"base_url":    req.BaseURL,
 		"hospital_id": req.HospitalID,
-	}); err != nil {
+	}
+	apiKeySet := h.apiKeySet
+	if req.APIKey != "" {
+		kv["api_key"] = req.APIKey
+		apiKeySet = true
+	}
+	if err := tomlconfig.SetKeys(h.tomlPath, "concepts", kv); err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}
 
 	return c.JSON(gatewayConfigResponse{
 		BaseURL:         req.BaseURL,
 		HospitalID:      req.HospitalID,
+		APIKeySet:       apiKeySet,
 		RestartRequired: true,
 		Note:            "run `tabibu server restart` to apply this change",
 	})

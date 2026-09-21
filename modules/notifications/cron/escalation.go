@@ -1,4 +1,4 @@
-package messaging
+package cron
 
 import (
 	"bytes"
@@ -65,6 +65,8 @@ func (s *escalationService) escalate(ctx context.Context, email string, group []
 	items := make([]escalationItem, 0, len(group))
 	for _, c := range group {
 		var payload models.NotificationPayload
+		// Malformed payload just means no action link in the escalation email;
+		// the notification's title/body still come through, so this isn't fatal.
 		_ = json.Unmarshal(c.Payload, &payload)
 		items = append(items, escalationItem{
 			Title:  c.Title,

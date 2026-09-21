@@ -8,12 +8,11 @@ import (
 	"github.com/BryanMwangi/pine"
 )
 
-// RequestLogger writes one structured JSON log line per request to log,
-// via the canonical post-next() pattern (Pine's own
-// Examples/MiddlewareExample/main.go): status/content-type are only known
-// once the handler chain has finished. Deliberately excludes request/response
-// body and headers — those are exactly where PHI or bearer tokens would leak
-// into logs, and the roadmap requires "never log PHI".
+// RequestLogger writes one structured JSON log line per request, via the
+// post-next() pattern since status/content-type are only known once the
+// handler chain finishes. Deliberately excludes request/response body and
+// headers — that's exactly where PHI or bearer tokens would leak, and the
+// roadmap requires "never log PHI".
 func RequestLogger(log *slog.Logger) pine.Middleware {
 	return func(next pine.Handler) pine.Handler {
 		return func(c *pine.Ctx) error {

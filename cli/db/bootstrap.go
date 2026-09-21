@@ -23,7 +23,7 @@ func bootstrapCmd(cfgFn func() *serverconfig.Config) *cobra.Command {
 the server can start:
 
   - Administration role            (roles,                    id=1)
-  - Administration/Reception/Records departments (departments)
+  - Administration/Reception/Records/Triage departments (departments)
   - Outpatient/Inpatient visit types (visit_types)
   - Triage encounter type          (encounter_types)
   - National ID/Passport/Birth Certificate identifier types (patient_identifier_types)
@@ -55,28 +55,11 @@ rows in place before generating a key (e.g. scripting a full install).`,
 	return c
 }
 
-// EnsureBootstrap idempotently creates the minimum seed rows every Tabibu
-// instance needs before the server can start:
-//
-//   - "Administration" role      (roles.name UNIQUE — ON CONFLICT DO NOTHING)
-//   - "Administration"/"Reception"/"Records" departments (departments.code
-//     UNIQUE — ON CONFLICT DO NOTHING) — a starter catalog; a hospital can
-//     add its own via POST /admin/departments
-//   - "Outpatient"/"Inpatient" visit types (visit_types.name UNIQUE — ON CONFLICT DO NOTHING)
-//   - "Triage" encounter type (encounter_types.name UNIQUE — ON CONFLICT DO NOTHING)
-//   - "National ID"/"Passport"/"Birth Certificate" identifier types
-//     (patient_identifier_types.name UNIQUE — ON CONFLICT DO NOTHING)
-//   - "preferred_language"/"occupation"/"marital_status" person attribute types
-//     (person_attribute_types.name UNIQUE — ON CONFLICT DO NOTHING) — a starter
-//     catalog; a hospital can add its own via POST /persons/attribute-types
-//   - "Next of Kin"/"Spouse"/"Daughter"/"Son"/"Other" relationship types
-//     (relationship_types.a_is_to_b UNIQUE — ON CONFLICT DO NOTHING)
-//   - system person              (persons.id = 00000000-… — ON CONFLICT DO NOTHING)
-//   - system user                (users.id  = 00000000-… — ON CONFLICT DO NOTHING)
-//
-// This is where all reference/catalog seed data lives — migrations stay
-// schema-only (see migration 000009's comment). Safe to call on every
-// `tabibu api-key create` invocation.
+// EnsureBootstrap idempotently seeds reference/catalog data (roles,
+// departments, visit/encounter/identifier/attribute/relationship types) plus
+// the system person/user, via ON CONFLICT DO NOTHING — safe to call on every
+// `tabibu api-key create`. All catalog seed data lives here, not in
+// migrations (see migration 000009's comment) — migrations stay schema-only.
 func EnsureBootstrap(dbURL string, out io.Writer) error {
 	db, err := sql.Open("pgx", dbURL)
 	if err != nil {
@@ -153,17 +136,14 @@ func ensureAdminRole(db *sql.DB, out io.Writer) (int64, error) {
 	return id, nil
 }
 
-// ensureDepartments seeds departments every hospital would have —
-// "Administration" (required — ensureSystemUser below assigns the system
-// user to it, so its id is this function's return value) plus a couple of
-// common starter departments. A hospital can add its own via POST
-// /admin/departments (or `tabibu admin departments create`) with zero
-// backend code changes.
+// ensureDepartments seeds starter departments; "Administration" is required
+// since its id is returned for ensureSystemUser to assign the system user to.
 func ensureDepartments(db *sql.DB, out io.Writer) (int64, error) {
 	depts := []struct{ name, code, group string }{
 		{"Administration", "ADMIN", "admin"},
 		{"Reception", "RECEPTION", "clinical"},
 		{"Records", "RECORDS", "clinical"},
+		{"Triage", "TRIAGE", "clinical"},
 	}
 	var adminID int64
 	for _, d := range depts {
@@ -195,11 +175,9 @@ func ensureDepartments(db *sql.DB, out io.Writer) (int64, error) {
 	return adminID, nil
 }
 
-// ensureVisitTypes seeds the visit types modules/visits/repo/create_visit.go's
-// CreateVisit already assumes exist (it defaults to "Outpatient" when the
-// caller omits visit_type_id) — without this seed, that default lookup fails
-// on every fresh install. careSetting is the source of truth CreateVisit
-// copies onto every visit created with this type (migration 000015).
+// ensureVisitTypes seeds visit types CreateVisit
+// (modules/visits/repo/create_visit.go) defaults to when visit_type_id is
+// omitted — without this seed, that default lookup fails on a fresh install.
 func ensureVisitTypes(db *sql.DB, out io.Writer) error {
 	types := []struct{ name, description, careSetting string }{
 		{"Outpatient", "Patient treated and discharged the same day, no overnight stay", "outpatient"},
@@ -275,14 +253,9 @@ func ensureIdentifierTypes(db *sql.DB, out io.Writer) error {
 	return nil
 }
 
-// ensurePersonAttributeTypes seeds a starter catalog of person attribute
-// types — preferred_language is the same seed migration 000009 already
-// inserts (kept here too as a bootstrap-path safety net); occupation and
-// marital_status are new, reasonable defaults most reception forms want to
-// capture. Every one of these is just starter data — a hospital can add its
-// own via POST /persons/attribute-types (or `tabibu persons attribute-types
-// create`) with zero backend code changes, since CreatePersonAttribute
-// already resolves any name in this catalog dynamically.
+// ensurePersonAttributeTypes seeds a starter catalog; hospitals extend it
+// via POST /persons/attribute-types with no code changes, since
+// CreatePersonAttribute resolves any name in the catalog dynamically.
 func ensurePersonAttributeTypes(db *sql.DB, out io.Writer) error {
 	types := []struct {
 		name, description, datatype string
@@ -312,11 +285,8 @@ func ensurePersonAttributeTypes(db *sql.DB, out io.Writer) error {
 	return nil
 }
 
-// ensureRelationshipTypes seeds a starter catalog of relationship types.
-// "Next of Kin" is the same seed migration 000009 already inserts (which
-// also adds the UNIQUE(a_is_to_b) constraint this relies on), kept here too
-// as a bootstrap-path safety net; Spouse/Daughter/Son/Other round out the
-// common cases a reception form needs beyond the generic next-of-kin label.
+// ensureRelationshipTypes seeds starter relationship types; relies on the
+// UNIQUE(a_is_to_b) constraint added by migration 000009.
 func ensureRelationshipTypes(db *sql.DB, out io.Writer) error {
 	types := []struct{ aIsToB, bIsToA, description string }{
 		{"Next of Kin", "Next of Kin", "Generic next-of-kin relationship captured at reception (journey §1b)"},

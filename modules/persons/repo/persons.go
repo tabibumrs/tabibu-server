@@ -66,26 +66,12 @@ func (r *Repo) GetPerson(ctx context.Context, id string) (models.Person, error) 
 	return p, nil
 }
 
-// matchOrCreatePerson looks up an existing, non-voided Person matching
-// every column named in matchOn and returns it; if none matches, it
-// inserts p (assigning a fresh ID if p.ID is unset) and returns that
-// instead. String values match case-insensitively (LOWER(column) =
-// LOWER(?)); any other Go type (e.g. a *time.Time-derived birthdate) is
-// compared exactly, since LOWER() doesn't apply to non-text columns.
-// matchOn's keys become raw SQL column references, so callers must only
-// ever pass compile-time literal column names here, never anything derived
-// from request input.
-//
-// The odds of two unrelated real people sharing an exact match across
-// several distinguishing fields are near zero, so a match is trusted as
-// the same person rather than risking a duplicate row — e.g. the same
-// parent registered as next-of-kin for two siblings should resolve to one
-// Person, not two (see repo.CreateNextOfKin, the first caller). Passing an
-// empty matchOn always creates (nothing to dedupe against).
-//
-// This is the transactional core — same-package callers that already hold
-// a tx (e.g. CreateNextOfKin) should call this directly. Cross-module
-// callers use the exported, non-transactional MatchOrCreatePerson below.
+// matchOrCreatePerson finds a Person matching every matchOn column
+// (case-insensitive for strings) or creates one; matchOn keys become raw
+// SQL columns, so callers must pass only compile-time literal names, never
+// request-derived input. A match is trusted as the same person rather than
+// deduping strictly; empty matchOn always creates. Transactional core —
+// cross-module callers use the exported MatchOrCreatePerson below.
 func (r *Repo) matchOrCreatePerson(tx *gorm.DB, p models.Person, matchOn map[string]any) (models.Person, error) {
 	if len(matchOn) > 0 {
 		q := tx.Where("voided = false")
@@ -108,12 +94,10 @@ func (r *Repo) matchOrCreatePerson(tx *gorm.DB, p models.Person, matchOn map[str
 		}
 	}
 
-	// No match found (or matchOn didn't include email) — email still has
-	// its own DB-level UNIQUE constraint, so check it explicitly here too,
-	// same as CreatePerson does, rather than letting a collision surface as
-	// a raw constraint-violation error instead of a clean ErrEmailTaken.
-	// Scoped to tx (not r.EmailExists, which always queries via r.db) so it
-	// sees the same transactional view as the insert right after it.
+	// Email has its own DB UNIQUE constraint; check explicitly (scoped to tx,
+	// not r.EmailExists) so a collision returns clean ErrEmailTaken instead
+	// of a raw constraint-violation error, seeing the same transactional
+	// view as the insert right after it.
 	if p.Email != nil && *p.Email != "" {
 		var count int64
 		if err := tx.Model(&models.Person{}).
@@ -135,24 +119,18 @@ func (r *Repo) matchOrCreatePerson(tx *gorm.DB, p models.Person, matchOn map[str
 	return p, nil
 }
 
-// MatchOrCreatePerson is matchOrCreatePerson's cross-module entry point,
-// exposed on persons.Service so other modules (patients.Register,
-// admin.CreateUserWithPerson) can reuse the same dedup-before-create logic
-// instead of reaching into the persons table directly. Runs outside any
-// caller transaction — a cross-module Service call can't join one (same
-// tradeoff CreatePerson/UpdatePerson already accept, see
-// create_patients.go's own doc comment) — so a failure right after a
-// successful match/create here is the accepted, unlikely edge case.
+// MatchOrCreatePerson is the cross-module entry point (patients.Register,
+// admin.CreateUserWithPerson) for matchOrCreatePerson. Runs outside any
+// caller transaction — same tradeoff CreatePerson/UpdatePerson accept — so
+// a failure right after a successful match/create is an accepted edge case.
 func (r *Repo) MatchOrCreatePerson(ctx context.Context, p models.Person, matchOn map[string]any) (models.Person, error) {
 	return r.matchOrCreatePerson(r.db.WithContext(ctx), p, matchOn)
 }
 
-// EmailExists checks for a collision against the DB's UNIQUE(persons.email)
-// constraint before insert/update, so a duplicate surfaces as a clean 409
+// EmailExists surfaces a UNIQUE(persons.email) collision as a clean 409
 // instead of a raw constraint-violation 500. Deliberately unfiltered by
-// voided — the DB constraint itself doesn't filter by voided either, so a
-// filtered check here could say "available" right before the real write
-// fails.
+// voided, matching the DB constraint — else this could say "available"
+// right before the write fails.
 func (r *Repo) EmailExists(ctx context.Context, email, excludePersonID string) (bool, error) {
 	q := r.db.WithContext(ctx).Model(&models.Person{}).Where("LOWER(email) = LOWER(?)", email)
 	if excludePersonID != "" {
@@ -166,12 +144,10 @@ func (r *Repo) EmailExists(ctx context.Context, email, excludePersonID string) (
 	return count > 0, nil
 }
 
-// UpdatePerson applies only the fields req sets, then re-fetches the row so
-// the returned models.Person reflects the actual persisted state rather
-// than being reconstructed by hand. The single source of truth for editing
-// a person's fields — any module that needs to update a linked person
-// (admin's self-service account editing, and eventually patients) calls
-// this rather than reaching into the persons table directly.
+// UpdatePerson applies only the fields req sets, then re-fetches so the
+// result reflects actual persisted state. The single source of truth for
+// editing a person — other modules call this rather than writing to the
+// persons table directly.
 func (r *Repo) UpdatePerson(ctx context.Context, id string, req UpdatePersonRequest) (models.Person, error) {
 	if req.Email != nil {
 		taken, err := r.EmailExists(ctx, *req.Email, id)

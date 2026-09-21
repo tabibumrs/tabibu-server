@@ -23,20 +23,15 @@ const SystemUserID = "00000000-0000-0000-0000-000000000000"
 
 // Claims identifies the caller of an authenticated request.
 //
-// For human users: UserID, PersonID, RoleID, IsSuperAdmin are set; Privileges is nil.
-// PersonID is the identifier notification/realtime delivery is keyed by (distinct
-// from UserID — see users.person_id) — carried on the token so WebSocket connections
-// can register under it without an extra DB lookup at connect time.
-// For extensions:  UserID = SystemUserID, RoleID = 0, IsSuperAdmin = false,
+// Human users: UserID, PersonID, RoleID, IsSuperAdmin set; Privileges nil.
+// PersonID is what realtime/notification delivery keys on, carried on the
+// token so WebSocket connects can register without a DB lookup.
+// Extensions: UserID = SystemUserID, RoleID = 0, IsSuperAdmin = false,
+// Privileges holds its allowed privilege strings, Subject holds its name.
 //
-//	Privileges holds the extension's allowed privilege strings,
-//	and RegisteredClaims.Subject holds the extension name.
-//
-// IsSuperAdmin is resolved once at login by comparing the authenticated user's
-// email against the configured AUTH_SUPER_ADMIN_EMAIL (not a DB column) and
-// baked into the token — this avoids a DB hit on every request. If the
-// configured email changes mid-session, an already-issued token keeps its
-// stale IsSuperAdmin value until it expires (bounded by the token TTL).
+// IsSuperAdmin is resolved once at login against AUTH_SUPER_ADMIN_EMAIL (not
+// a DB column) and baked into the token to avoid a DB hit per request — a
+// stale value persists until the token expires if the config changes.
 type Claims struct {
 	UserID       string   `json:"user_id"`
 	PersonID     string   `json:"person_id,omitempty"`

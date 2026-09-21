@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"time"
 
 	"github.com/tabibumrs/tabibu-server/db"
 	"github.com/tabibumrs/tabibu-server/modules/admin/models"
@@ -55,6 +56,10 @@ type Repository interface {
 	UnrestrictResource(ctx context.Context, table, id string) error
 	GrantResourceAccess(ctx context.Context, table, id, userID, grantedBy string) error
 	RevokeResourceAccess(ctx context.Context, table, id, userID string) error
+
+	CreateBackupRecord(ctx context.Context, rec models.BackupRecord) (models.BackupRecord, error)
+	ListOldBackupRecords(ctx context.Context, kind string, olderThan time.Time) ([]models.BackupRecord, error)
+	DeleteBackupRecord(ctx context.Context, id int64) error
 }
 
 var _ Repository = (*Repo)(nil)

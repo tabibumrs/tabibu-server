@@ -229,15 +229,9 @@ type UpdateRelationshipTypeRequest struct {
 
 // NextOfKinRequest creates both the kin's own Person row and a Relationship
 // linking them to an existing person in one call — see repo.CreateNextOfKin.
-// PrimaryPhone is named/tagged to match Person.PrimaryPhone and
-// UpdatePersonRequest's own field exactly, not "phone" — the same concept
-// keeps the same name everywhere a Person's phone number appears.
-// RelationshipTypeID is optional — omitted, it resolves to the seeded
-// "Next of Kin" type, same as before this field existed. Sex is also
-// optional — omitted, it defaults to enums.SexUnknown, same as before this
-// field existed; supplying it also sharpens MatchOrCreatePerson's dedup
-// match (see repo.CreateNextOfKin) beyond every kin otherwise matching on
-// sex=unknown alone.
+// RelationshipTypeID omitted defaults to the seeded "Next of Kin" type; Sex
+// omitted defaults to enums.SexUnknown, though supplying it sharpens
+// MatchOrCreatePerson's dedup match beyond sex=unknown alone.
 type NextOfKinRequest struct {
 	GivenName          string     `json:"given_name"    pine:"required"`
 	FamilyName         string     `json:"family_name"   pine:"required"`
@@ -252,11 +246,9 @@ type NextOfKinResult struct {
 	Relationship Relationship `json:"relationship"`
 }
 
-// UpdateRelationshipRequest carries a partial update — nil fields are left
-// unchanged. IsEmergencyContact and RelationshipTypeID are the only
-// editable fields here; the kin's own name/phone are Person fields, edited
-// via the generic PUT /persons/:id (using the kin's own person id,
-// NextOfKinResult.person.id) rather than a second route for the same data.
+// UpdateRelationshipRequest carries a partial update; only
+// IsEmergencyContact/RelationshipTypeID are editable here — the kin's own
+// name/phone are Person fields, edited via PUT /persons/:id instead.
 type UpdateRelationshipRequest struct {
 	IsEmergencyContact *bool
 	RelationshipTypeID *int

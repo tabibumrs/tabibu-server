@@ -21,14 +21,16 @@ import (
 type UpdaterConfig struct {
 	RegistryURL       string
 	RegistryPublicKey string // base64-encoded Ed25519 public key; empty = skip signature check
+	AutoUpdate        bool
 	DevMode           bool
 }
 
 // AutoUpdateJob returns a Pine cron Job that checks the registry for new
 // extension versions every interval and reinstalls + restarts any that changed.
-// In dev mode or when RegistryURL is empty the job is a no-op.
+// In dev mode, when auto-update is disabled, or when RegistryURL is empty the
+// job is a no-op.
 func AutoUpdateJob(r repo.Repository, cfg UpdaterConfig, runtime pkgextension.ExtensionRuntime, interval time.Duration) pinecron.Job {
-	if cfg.DevMode || cfg.RegistryURL == "" || runtime == nil {
+	if cfg.DevMode || !cfg.AutoUpdate || cfg.RegistryURL == "" || runtime == nil {
 		return pinecron.Job{
 			Fn:   func() error { return nil },
 			Time: interval,

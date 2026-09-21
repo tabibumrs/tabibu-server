@@ -6,89 +6,56 @@ import (
 	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 )
 
-func TestParseParamsDefaults(t *testing.T) {
-	p, code := parseParams("", "", "", "", []string{"created_at"}, "created_at", OrderDesc)
-	if code != "" {
-		t.Fatalf("expected no error, got code %q", code)
+func TestParseParams(t *testing.T) {
+	tests := []struct {
+		name        string
+		page        string
+		perPage     string
+		sort        string
+		order       string
+		validSorts  []string
+		wantCode    apierr.Code
+		wantPage    int
+		wantPerPage int
+		wantSort    string
+		wantOrder   SortOrder
+	}{
+		{name: "defaults", validSorts: []string{"created_at"}, wantPage: DefaultPage, wantPerPage: DefaultPerPage, wantSort: "created_at", wantOrder: OrderDesc},
+		{name: "per_page out of range clamps silently", perPage: "500", wantPerPage: MaxPerPage},
+		{name: "page=0 invalid", page: "0", wantCode: apierr.CodeInvalidPageParam},
+		{name: "page=-1 invalid", page: "-1", wantCode: apierr.CodeInvalidPageParam},
+		{name: "page=abc invalid", page: "abc", wantCode: apierr.CodeInvalidPageParam},
+		{name: "page=1.5 invalid", page: "1.5", wantCode: apierr.CodeInvalidPageParam},
+		{name: "per_page=0 invalid", perPage: "0", wantCode: apierr.CodeInvalidPerPageParam},
+		{name: "per_page=-5 invalid", perPage: "-5", wantCode: apierr.CodeInvalidPerPageParam},
+		{name: "per_page=abc invalid", perPage: "abc", wantCode: apierr.CodeInvalidPerPageParam},
+		{name: "unknown sort field invalid", sort: "nonsense", validSorts: []string{"created_at", "name"}, wantCode: apierr.CodeInvalidSortField},
+		{name: "valid non-default sort field", sort: "name", validSorts: []string{"created_at", "name"}, wantSort: "name"},
+		{name: "order=ascending invalid", order: "ascending", wantCode: apierr.CodeInvalidSortOrder},
+		{name: "order=up invalid", order: "up", wantCode: apierr.CodeInvalidSortOrder},
+		{name: "order=down invalid", order: "down", wantCode: apierr.CodeInvalidSortOrder},
+		{name: "order with trailing space invalid", order: "ASC ", wantCode: apierr.CodeInvalidSortOrder},
+		{name: "sort order is case-insensitive", order: "ASC", wantOrder: OrderAsc},
 	}
-	if p.Page != DefaultPage {
-		t.Fatalf("expected page %d, got %d", DefaultPage, p.Page)
-	}
-	if p.PerPage != DefaultPerPage {
-		t.Fatalf("expected per_page %d, got %d", DefaultPerPage, p.PerPage)
-	}
-	if p.Sort != "created_at" {
-		t.Fatalf("expected sort %q, got %q", "created_at", p.Sort)
-	}
-	if p.Order != OrderDesc {
-		t.Fatalf("expected order %q, got %q", OrderDesc, p.Order)
-	}
-}
-
-func TestParseParamsPerPageClampsSilently(t *testing.T) {
-	p, code := parseParams("", "500", "", "", nil, "created_at", OrderDesc)
-	if code != "" {
-		t.Fatalf("expected no error for an out-of-range per_page, got code %q", code)
-	}
-	if p.PerPage != MaxPerPage {
-		t.Fatalf("expected per_page clamped to %d, got %d", MaxPerPage, p.PerPage)
-	}
-}
-
-func TestParseParamsInvalidPage(t *testing.T) {
-	tests := []string{"0", "-1", "abc", "1.5"}
-	for _, raw := range tests {
-		_, code := parseParams(raw, "", "", "", nil, "created_at", OrderDesc)
-		if code != apierr.CodeInvalidPageParam {
-			t.Errorf("page=%q: expected %s, got %q", raw, apierr.CodeInvalidPageParam, code)
-		}
-	}
-}
-
-func TestParseParamsInvalidPerPage(t *testing.T) {
-	tests := []string{"0", "-5", "abc"}
-	for _, raw := range tests {
-		_, code := parseParams("", raw, "", "", nil, "created_at", OrderDesc)
-		if code != apierr.CodeInvalidPerPageParam {
-			t.Errorf("per_page=%q: expected %s, got %q", raw, apierr.CodeInvalidPerPageParam, code)
-		}
-	}
-}
-
-func TestParseParamsInvalidSortField(t *testing.T) {
-	_, code := parseParams("", "", "nonsense", "", []string{"created_at", "name"}, "created_at", OrderDesc)
-	if code != apierr.CodeInvalidSortField {
-		t.Fatalf("expected %s, got %q", apierr.CodeInvalidSortField, code)
-	}
-}
-
-func TestParseParamsValidSortField(t *testing.T) {
-	p, code := parseParams("", "", "name", "", []string{"created_at", "name"}, "created_at", OrderDesc)
-	if code != "" {
-		t.Fatalf("expected no error, got code %q", code)
-	}
-	if p.Sort != "name" {
-		t.Fatalf("expected sort %q, got %q", "name", p.Sort)
-	}
-}
-
-func TestParseParamsInvalidSortOrder(t *testing.T) {
-	tests := []string{"ascending", "up", "down", "ASC "}
-	for _, raw := range tests {
-		_, code := parseParams("", "", "", raw, nil, "created_at", OrderDesc)
-		if code != apierr.CodeInvalidSortOrder {
-			t.Errorf("order=%q: expected %s, got %q", raw, apierr.CodeInvalidSortOrder, code)
-		}
-	}
-}
-
-func TestParseParamsSortOrderCaseInsensitive(t *testing.T) {
-	p, code := parseParams("", "", "", "ASC", nil, "created_at", OrderDesc)
-	if code != "" {
-		t.Fatalf("expected no error, got code %q", code)
-	}
-	if p.Order != OrderAsc {
-		t.Fatalf("expected order %q, got %q", OrderAsc, p.Order)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, code := parseParams(tt.page, tt.perPage, tt.sort, tt.order, tt.validSorts, "created_at", OrderDesc)
+			if code != tt.wantCode {
+				t.Fatalf("expected code %q, got %q", tt.wantCode, code)
+			}
+			if tt.wantPage != 0 && p.Page != tt.wantPage {
+				t.Fatalf("expected page %d, got %d", tt.wantPage, p.Page)
+			}
+			if tt.wantPerPage != 0 && p.PerPage != tt.wantPerPage {
+				t.Fatalf("expected per_page %d, got %d", tt.wantPerPage, p.PerPage)
+			}
+			if tt.wantSort != "" && p.Sort != tt.wantSort {
+				t.Fatalf("expected sort %q, got %q", tt.wantSort, p.Sort)
+			}
+			if tt.wantOrder != "" && p.Order != tt.wantOrder {
+				t.Fatalf("expected order %q, got %q", tt.wantOrder, p.Order)
+			}
+		})
 	}
 }
 

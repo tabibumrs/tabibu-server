@@ -15,13 +15,13 @@ type Recipient struct {
 // Any module that needs a persistent, tracked notification publishes this event.
 // Channels controls which transports are attempted: "push", "email", "sms".
 type NotificationRequest struct {
-	Type               string                    `json:"type"`
-	Title              string                    `json:"title"`
-	Body               string                    `json:"body"`
+	Type               string                     `json:"type"`
+	Title              string                     `json:"title"`
+	Body               string                     `json:"body"`
 	Payload            models.NotificationPayload `json:"payload"`
-	ImageURL           string                    `json:"image_url,omitempty"`
-	TargetResourceID   string                    `json:"target_resource_id,omitempty"`
-	TargetResourceType string                    `json:"target_resource_type,omitempty"`
-	Recipients         []Recipient               `json:"recipients"`
-	Channels           []string                  `json:"channels"`
+	ImageURL           string                     `json:"image_url,omitempty"`
+	TargetResourceID   string                     `json:"target_resource_id,omitempty"`
+	TargetResourceType string                     `json:"target_resource_type,omitempty"`
+	Recipients         []Recipient                `json:"recipients"`
+	Channels           []string                   `json:"channels"`
 }

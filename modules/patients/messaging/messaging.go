@@ -30,11 +30,9 @@ func New(patients PatientGetter, b broker.Broker) *Manager {
 	return &Manager{broker: b, patients: patients}
 }
 
-// Subscribe implements the persons-update side of this module's
-// SubscribingModule wiring (see patients.go's RegisterSubscriptions) —
-// consumes persons.updates so a patient's demographics stay realtime-live
-// even if edited through a path that only touches the linked Person row
-// directly, not just the normal PUT /patients/:id one.
+// Subscribe consumes persons.updates so a patient's demographics stay
+// realtime-live even when edited via a path that only touches the linked
+// Person row, not PUT /patients/:id (see patients.go's RegisterSubscriptions).
 func (m *Manager) Subscribe(ctx context.Context, b broker.Broker) error {
 	return broker.SubscribeWithRetry(ctx, b, personsmsg.TopicPersonUpdates, GroupPersonUpdateHandler, m.onPersonUpdated)
 }
@@ -54,13 +52,11 @@ func (m *Manager) onPersonUpdated(ctx context.Context, msg broker.Message) error
 	return m.publishUpdate(ctx, "updated", patient)
 }
 
-// PublishPatientRegistered publishes a NotificationRequest on
-// notifmsg.TopicNotificationRequest (welcome email/SMS — owned and dispatched
-// by the notifications module, not sent directly here; design.md §13) and
-// separately publishes a realtime UpdatePayload on TopicPatientUpdates so any
-// connected client with patients:read can refresh its registry list live
-// (design.md §22 item 2). Called by the handler after a successful DB write —
-// both publishes are sub-millisecond so they run inline.
+// PublishPatientRegistered publishes a NotificationRequest (welcome
+// email/SMS, dispatched by the notifications module, not here) and a
+// realtime UpdatePayload on TopicPatientUpdates so connected clients can
+// refresh their registry list live. Called inline after a successful DB
+// write — both publishes are sub-millisecond.
 func (m *Manager) PublishPatientRegistered(ctx context.Context, p models.Patient) error {
 	var phone, email string
 	if p.Person.PrimaryPhone != nil {
@@ -111,21 +107,10 @@ func (m *Manager) PublishPatientVoided(ctx context.Context, p models.Patient) er
 }
 
 // publishUpdate publishes a realtime.UpdatePayload on TopicPatientUpdates,
-// embedding the full patient (Person included) in Data so a connected client
-// never needs a follow-up GET /patients/:id just to render this — the patient
-// record is small and models.Patient/personsmodels.Person already carry the
-// same json tags the REST API returns.
-//
-// This is safe to send in full because RegisterBroadcastTopic (patients.go)
-// declared resourceTable "patients" for this topic — the Hub re-checks
-// CanAccessResource per recipient before delivery, the same per-record ACL
-// GET /patients/:id itself enforces, so an individually-restricted patient's
-// data never reaches someone without an explicit grant even though the
-// payload here has no awareness of restriction itself.
-//
-// No Navigate hint on this first concrete example — a new registration reads
-// as "refresh your list," not "you must go look at this now"; add one later
-// if a real toast-with-navigate use case needs it (design.md §22 item 2).
+// embedding the full patient in Data so clients never need a follow-up GET.
+// Safe to send in full because RegisterBroadcastTopic (patients.go) set
+// resourceTable "patients" — the Hub re-checks CanAccessResource per
+// recipient before delivery, same as GET /patients/:id itself.
 func (m *Manager) publishUpdate(ctx context.Context, action string, p models.Patient) error {
 	data, err := json.Marshal(p)
 	if err != nil {

@@ -64,7 +64,7 @@ import (
 // Run is called; viper.WatchConfig() inside Run handles hot-reload of settings
 // that don't require a full restart (api_keys, super_admin_email, allowed_origin).
 func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
-	logger.Init(cfg.Server.LogLocation+"tabibu-server.log", 1000)
+	logger.Init(cfg.Server.LogLocation+logging.ServerLogFilename, 1000)
 	// Structured request-access log — separate JSON file from Pine's own
 	// unstructured tabibu-server.log (different format, different purpose).
 	structuredLogger, accessLogCloser, err := logging.New(cfg.Server.LogLocation)
@@ -156,28 +156,25 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		APIKeys:         &cfg.APIKeys,
 	}
 
-	// personsModule is constructed before adminModule (design.md §4's
-	// Deps-struct convention — admin.Deps{Persons: personsModule.Service()}
-	// below forwards self-service person-field edits from
-	// modules/admin/repo/users.go's UpdateUser). deps.Auth.RBAC doesn't exist
-	// yet at this point, so personsModule.auth.RBAC starts nil — backfilled
-	// via personsModule.SetRBAC once adminModule (which bootstraps RBAC) is
-	// built, same pattern as adminModule.SetRBAC just below.
+	// personsModule is built before adminModule so admin.Deps{Persons: ...}
+	// can forward self-service person-field edits (UpdateUser). deps.Auth.RBAC
+	// doesn't exist yet, so it's backfilled via SetRBAC once adminModule
+	// (which bootstraps RBAC) is built.
 	personsModule := persons.New(deps)
-	adminModule := admin.New(deps, admin.Config{LogLocation: cfg.Server.LogLocation}, admin.Deps{Persons: personsModule.Service()})
+	adminModule := admin.New(deps, admin.Config{
+		LogLocation:  cfg.Server.LogLocation,
+		DBURL:        cfg.DB.URL,
+		BackupConfig: cfg.Backup,
+	}, admin.Deps{Persons: personsModule.Service()})
 	deps.Auth.RBAC = rbac.New(adminModule)
 	adminModule.SetRBAC(deps.Auth.RBAC)
 	personsModule.SetRBAC(deps.Auth.RBAC)
 
-	// Hub is the realtime WebSocket connection registry (design.md §15) — the
-	// piece Pine itself doesn't provide. Needs deps.Auth.RBAC (just set above)
-	// for per-record ACL enforcement on broadcasts that opt into it via
-	// RegisterBroadcastTopic's resourceTable param — module.RBACChecker's
-	// method set already satisfies realtime.ResourceChecker structurally, no
-	// conversion needed. Shared across every module via deps.Realtime for
-	// point-to-point sends, and passed explicitly into notifications.New
-	// below (which also needs the concrete *Hub, not just the narrow
-	// RealtimeSender interface, to mount the WebSocket route itself).
+	// Hub is the realtime WebSocket registry (design.md §15) — needs
+	// deps.Auth.RBAC (set above) for per-record ACL on opted-in broadcasts.
+	// Shared via deps.Realtime for point-to-point sends, and passed
+	// explicitly to notifications.New below, which needs the concrete *Hub
+	// (not just RealtimeSender) to mount the WebSocket route itself.
 	hub := realtime.NewHub(deps.Auth.RBAC)
 	deps.Realtime = hub
 
@@ -185,11 +182,7 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	// order, rather than inline in the mods slice below — clinical needs
 	// concepts.Service and visits.Service, and visits needs patients.Service
 	// (design.md §4's per-module Deps-struct cross-module wiring convention).
-	conceptsModule := concepts.New(deps, concepts.Config{
-		BaseURL:        cfg.Concepts.BaseURL,
-		HospitalID:     cfg.Concepts.HospitalID,
-		ConfigFilePath: cfg.ConfigFilePath,
-	})
+	conceptsModule := concepts.New(deps, cfg.Concepts, cfg.ConfigFilePath)
 	patientsModule := patients.New(deps, patients.Deps{Persons: personsModule.Service()})
 	visitsModule := visits.New(deps, visits.Deps{Patients: patientsModule.Service()})
 	clinicalModule := clinical.New(deps, clinical.Deps{Concepts: conceptsModule.Service(), Visits: visitsModule.Service()})
@@ -214,11 +207,10 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		MaxAge:           300,
 	}))
 
-	// Request ID + structured logging + metrics run before the rate limiter
-	// and file-size check so every request — including ones those reject —
-	// is logged and counted. Global middleware (app.Use) also covers 404/405
-	// (Pine wraps its fallback handlers with global middleware only), so this
-	// placement gives full access-log coverage with no extra wiring.
+	// Request ID/logging/metrics run before the rate limiter and file-size
+	// check so every request, including rejected ones, is logged and counted
+	// — this also covers 404/405 since Pine wraps its fallback handlers with
+	// global middleware only.
 	app.Use(middlewares.RequestID())
 	app.Use(middlewares.RequestLogger(structuredLogger))
 	app.Use(middlewares.Metrics())
@@ -244,14 +236,11 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		return nil
 	})
 
-	// Serves local storage's files back — the route local.go's URL() points
-	// at (pkg/storage/providers/local). Only registered when local is
-	// actually the configured provider: minio/s3 never need it, since their
-	// own URL() already returns a presigned link straight to the provider,
-	// so registering it unconditionally would be dead surface area for
-	// every non-local deployment. Gated by the same session auth as the
-	// rest of the API rather than a signed/expiring link — see local.go's
-	// URL() doc comment for the reasoning.
+	// Serves local storage's files back for local.go's URL() (only registered
+	// when local is the configured provider — minio/s3's URL() returns a
+	// presigned link directly, so this would be dead surface area otherwise).
+	// Gated by session auth, not a signed/expiring link — see local.go's
+	// URL() doc comment.
 	if cfg.Storage.Provider == "" || cfg.Storage.Provider == "local" {
 		storageGroup := app.Group("/storage", deps.Auth.Middleware)
 		storageGroup.Get("/*", func(c *pine.Ctx) error {
@@ -280,12 +269,12 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	// the CLI and future SDKs. Modules opt in by implementing APIModule.
 	v1api := app.Group("/v1/api", middlewares.AuthenticateAPIKey(&cfg.APIKeys))
 
-	// Server control routes — registered here (not via a module) because they are
-	// server infrastructure, not domain logic. Both work in remote mode via API
-	// key; local mode uses the PID file instead (cli/server.go).
+	// Server control routes — registered here, not via a module, since
+	// they're server infrastructure not domain logic. Remote mode uses these
+	// via API key; local mode uses the PID file instead (cli/server.go).
 	//
-	// Stop: calls the same shutdown sequence as SIGTERM — Pine's ServeShutDown +
-	// DB/broker cleanup — using the variables already in scope as closures.
+	// Stop mirrors SIGTERM's shutdown sequence (ServeShutDown + DB/broker
+	// cleanup) via closures over the variables already in scope.
 	v1api.Post("/server/stop", func(c *pine.Ctx) error {
 		go func() {
 			time.Sleep(100 * time.Millisecond) // let the response reach the client
@@ -321,15 +310,8 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		orders.New(deps),
 		personsModule,
 		visitsModule,
-		notifications.New(deps, hub, notifications.Config{
-			EscalationThreshold: cfg.Notifications.EscalationThreshold,
-			EscalationInterval:  cfg.Notifications.EscalationInterval,
-		}),
-		extensions.New(deps, extensions.Config{
-			RegistryURL:       cfg.Extension.RegistryURL,
-			RegistryPublicKey: cfg.Extension.RegistryPublicKey,
-			DevPaths:          cfg.Extension.DevPaths,
-		}, extRuntime),
+		notifications.New(deps, hub, cfg.Notifications),
+		extensions.New(deps, cfg.Extension, extRuntime),
 	}
 
 	cronRunner := pkgcron.New()
@@ -348,12 +330,9 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	cronRunner.Start()
 	go func() { _ = extRuntime.StartAll(ctx) }()
 
-	// Subscribe the realtime hub to every topic registered via
-	// realtime.RegisterBroadcastTopics — done after the mods loop above so
-	// every module has already had the chance to register during its own
-	// construction (design.md §22). Never fails server startup: a
-	// broker that isn't reachable yet only degrades realtime broadcast, it
-	// doesn't block the server from serving everything else (see Hub.Subscribe).
+	// Subscribe the realtime hub after the mods loop so every module has
+	// already registered its topics. Never fails startup — a broker that
+	// isn't reachable yet only degrades realtime broadcast (see Hub.Subscribe).
 	hub.Subscribe(ctx, messageBroker)
 
 	// Hot-reload: when tabibu.toml changes on disk, re-read settings that

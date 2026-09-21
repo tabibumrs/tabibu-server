@@ -2,18 +2,15 @@ package models
 
 import "github.com/tabibumrs/tabibu-server/pkg/enums"
 
-// Bundle types are the wire shape of the Concept Gateway's
-// GET /hospitals/{id}/bundle response. Deliberately distinct from the
-// domain models above: every cross-reference here is a plain name/uuid
-// string, never a resolved integer FK — resolution happens in repo/seed.go
-// at upsert time, not here. The same structs double as the request body
-// shape for POST /concepts/seed/<table> ({"rows": [...]}), since both
-// directions use identical JSON field names.
+// Bundle types are the wire shape of GET /hospitals/{id}/bundle — distinct
+// from the domain models above since every cross-reference here is a plain
+// name/uuid string, never a resolved FK (resolution happens in repo/seed.go
+// at upsert time). The same structs double as the POST
+// /concepts/seed/<table> request body ({"rows": [...]}), since both
+// directions share JSON field names.
 //
-// concept_collections (a {concept_uuid, collection_id} join) is
-// deliberately not declared on Bundle — Tabibu has no table for it and
-// doesn't ingest it; encoding/json silently drops unrecognized JSON keys on
-// unmarshal, so omitting the field is sufficient.
+// concept_collections is deliberately not declared on Bundle — Tabibu
+// doesn't ingest it, and encoding/json silently drops unrecognized keys.
 
 type BundleResponse struct {
 	Bundle Bundle `json:"bundle"`
