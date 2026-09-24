@@ -35,6 +35,8 @@ type Repository interface {
 
 	CreateEncounterDiagnosis(ctx context.Context, claims auth.Claims, encounterID int64, req models.CreateEncounterDiagnosisRequest) (models.EncounterDiagnosisEntry, error)
 	ListEncounterDiagnoses(ctx context.Context, encounterID int64) ([]models.EncounterDiagnosisEntry, error)
+	ListPatientDiagnoses(ctx context.Context, patientID string, p listquery.Params) (listquery.Page[models.EncounterDiagnosisEntry], error)
+	UpdateEncounterDiagnosis(ctx context.Context, id int64, req models.UpdateEncounterDiagnosisRequest) (models.EncounterDiagnosisEntry, error)
 	VoidEncounterDiagnosis(ctx context.Context, id int64) error
 
 	ListEncounterRoles(ctx context.Context, filters models.ListEncounterRolesFilters, p listquery.Params) (listquery.Page[models.EncounterRole], error)

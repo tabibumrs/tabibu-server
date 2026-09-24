@@ -43,11 +43,10 @@ type ListFilters struct {
 	// same convention as every other List* filter's IncludeRetired flag
 	// (§21 of design.md).
 	IncludeVoided bool
-
-	VisitTypeID  int
-	DepartmentID int64
-	VisitStatus  enums.VisitStatus
-	CareSetting  enums.CareSetting
+	VisitTypeID   int
+	DepartmentID  int64
+	VisitStatus   enums.VisitStatus
+	CareSetting   enums.CareSetting
 }
 
 var ListSortOptions = []listquery.SortOption{
@@ -168,26 +167,6 @@ type UpdateIdentifierRequest struct {
 	Identifier     *string
 	Preferred      *bool
 }
-
-type PatientCondition struct {
-	ID                int64                 `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	PatientID         string                `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	ConditionConcept  *int                  `json:"condition_concept,omitempty" gorm:"column:condition_concept"`
-	ConditionNonCoded *string               `json:"condition_non_coded,omitempty" gorm:"column:condition_non_coded"`
-	Category          *string               `json:"category,omitempty" gorm:"column:category"`
-	ClinicalStatus    enums.ConditionStatus `json:"clinical_status" gorm:"column:clinical_status"`
-	Laterality        enums.Laterality      `json:"laterality" gorm:"column:laterality"`
-	Severity          *enums.Severity       `json:"severity,omitempty" gorm:"column:severity"`
-	OnsetDate         *time.Time            `json:"onset_date,omitempty" gorm:"column:onset_date"`
-	EndDate           *time.Time            `json:"end_date,omitempty" gorm:"column:end_date"`
-	AdditionalDetail  *string               `json:"additional_detail,omitempty" gorm:"column:additional_detail"`
-	EncounterID       *int64                `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
-	CreatedAt         time.Time             `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	CreatedBy         *string               `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
-	Voided            bool                  `json:"voided" gorm:"column:voided"`
-}
-
-func (PatientCondition) TableName() string { return "patient_conditions" }
 
 type PatientQueue struct {
 	ID           int64                `json:"id" gorm:"primaryKey;column:id;autoIncrement"`

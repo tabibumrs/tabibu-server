@@ -209,7 +209,8 @@ CREATE TABLE "public"."patient_conditions" (
     "patient_id" uuid NOT NULL,
     "condition_concept" int,
     "condition_non_coded" text,
-    "category" text,
+    "category_concept" int,
+    "category_non_coded" text,
     "clinical_status" condition_status_enum NOT NULL DEFAULT 'active',
     "laterality" laterality_enum NOT NULL DEFAULT 'not_applicable',
     "severity" severity_enum,
@@ -1676,6 +1677,7 @@ ALTER TABLE "public"."patient_allergies" ADD CONSTRAINT "fk_patient_allergies_re
 ALTER TABLE "public"."patient_allergies" ADD CONSTRAINT "fk_patient_allergies_created_by_users_id" FOREIGN KEY("created_by") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."patient_allergies" ADD CONSTRAINT "fk_patient_allergies_voided_by_users_id" FOREIGN KEY("voided_by") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."patient_conditions" ADD CONSTRAINT "fk_patient_conditions_condition_concept_concepts_id" FOREIGN KEY("condition_concept") REFERENCES "public"."concepts"("id");
+ALTER TABLE "public"."patient_conditions" ADD CONSTRAINT "fk_patient_conditions_category_concept_concepts_id" FOREIGN KEY("category_concept") REFERENCES "public"."concepts"("id");
 ALTER TABLE "public"."patient_conditions" ADD CONSTRAINT "fk_patient_conditions_created_by_users_id" FOREIGN KEY("created_by") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."patient_conditions" ADD CONSTRAINT "fk_patient_conditions_encounter_id_encounters_id" FOREIGN KEY("encounter_id") REFERENCES "public"."encounters"("id");
 ALTER TABLE "public"."patient_conditions" ADD CONSTRAINT "fk_patient_conditions_patient_id_patients_id" FOREIGN KEY("patient_id") REFERENCES "public"."patients"("id");

@@ -78,10 +78,14 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	encRead.Get("/:id/providers", h.ListEncounterProviders)
 
 	diagnosesWrite := v1.Group("/diagnoses", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
+	diagnosesWrite.Put("/:id", h.UpdateEncounterDiagnosis)
 	diagnosesWrite.Delete("/:id", h.VoidEncounterDiagnosis)
 
 	providersWrite := v1.Group("/providers", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
 	providersWrite.Delete("/:id", h.RemoveEncounterProvider)
+
+	patientsRead := v1.Group("/patients", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
+	patientsRead.Get("/:id/diagnoses", h.ListPatientDiagnoses)
 }
 
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
@@ -113,8 +117,12 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	e.Get("/:id/providers", h.ListEncounterProviders)
 
 	d := v1api.Group("/diagnoses")
+	d.Put("/:id", h.UpdateEncounterDiagnosis)
 	d.Delete("/:id", h.VoidEncounterDiagnosis)
 
 	pr := v1api.Group("/providers")
 	pr.Delete("/:id", h.RemoveEncounterProvider)
+
+	patients := v1api.Group("/patients")
+	patients.Get("/:id/diagnoses", h.ListPatientDiagnoses)
 }

@@ -23,6 +23,17 @@ type Repository interface {
 	ListAllergies(ctx context.Context, patientID string, p listquery.Params) (listquery.Page[models.AllergyEntry], error)
 	UpdateAllergy(ctx context.Context, id int64, req models.UpdateAllergyRequest) (models.AllergyEntry, error)
 	VoidAllergy(ctx context.Context, id int64, voidedBy, reason string) error
+
+	CreatePatientCondition(ctx context.Context, claims auth.Claims, patientID string, req models.CreatePatientConditionRequest) (models.PatientConditionEntry, error)
+	ListPatientConditions(ctx context.Context, patientID string, p listquery.Params) (listquery.Page[models.PatientConditionEntry], error)
+	UpdatePatientCondition(ctx context.Context, id int64, req models.UpdatePatientConditionRequest) (models.PatientConditionEntry, error)
+	VoidPatientCondition(ctx context.Context, id int64) error
+
+	CreateClinicalDocument(ctx context.Context, claims auth.Claims, patientID string, req models.CreateClinicalDocumentRequest) (models.ClinicalDocumentEntry, error)
+	GetClinicalDocument(ctx context.Context, id int64) (models.ClinicalDocumentEntry, error)
+	ListClinicalDocuments(ctx context.Context, patientID string, p listquery.Params) (listquery.Page[models.ClinicalDocumentEntry], error)
+	UpdateClinicalDocument(ctx context.Context, id int64, req models.UpdateClinicalDocumentRequest) (models.ClinicalDocumentEntry, error)
+	VoidClinicalDocument(ctx context.Context, id int64, voidedBy, reason string) error
 }
 
 // ErrEncounterNotFound is returned by RecordVitals/GetVitals when the target
@@ -43,6 +54,16 @@ var ErrConceptNotInSet = errors.New("clinical: concept is not a member of the re
 // when the target patient_allergies row doesn't exist (or is already
 // voided).
 var ErrAllergyNotFound = errors.New("clinical: allergy not found")
+
+// ErrConditionNotFound is returned by GetCondition/UpdateCondition/VoidCondition
+// when the target patient_conditions row doesn't exist (or is already
+// voided).
+var ErrConditionNotFound = errors.New("clinical: condition not found")
+
+// ErrDocumentNotFound is returned by GetDocument/UpdateDocument/VoidDocument
+// when the target patient_documents row doesn't exist (or is already
+// voided).
+var ErrDocumentNotFound = errors.New("clinical: document not found")
 
 var _ Repository = (*Repo)(nil)
 

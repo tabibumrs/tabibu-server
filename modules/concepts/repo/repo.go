@@ -35,6 +35,7 @@ type Repository interface {
 	UpsertConceptReferenceMaps(ctx context.Context, rows []models.BundleConceptReferenceMap) (UpsertResult, error)
 
 	GetConceptIDByUUID(ctx context.Context, uuid string) (int, error)
+	GetConceptsByIDs(ctx context.Context, ids []int) ([]models.ConceptRef, error)
 	ListConceptSetMembers(ctx context.Context, setUUID string, p listquery.Params) (listquery.Page[models.ConceptSetMember], error)
 	ListConcepts(ctx context.Context, filters models.ListConceptsFilters, p listquery.Params) (listquery.Page[models.ConceptListItem], error)
 	ListConceptClasses(ctx context.Context, filters models.ListConceptClassesFilters, p listquery.Params) (listquery.Page[models.ConceptClass], error)

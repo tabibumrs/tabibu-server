@@ -54,13 +54,28 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	patientsWrite := v1.Group("/patients", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
 	patientsWrite.Post("/:id/allergies", h.RecordAllergy)
+	patientsWrite.Post("/:id/conditions", h.RecordCondition)
+	patientsWrite.Post("/:id/documents", h.CreateClinicalDocument)
 
 	patientsRead := v1.Group("/patients", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
 	patientsRead.Get("/:id/allergies", h.ListAllergies)
+	patientsRead.Get("/:id/conditions", h.ListPatientConditions)
+	patientsRead.Get("/:id/documents", h.ListClinicalDocuments)
 
 	allergiesWrite := v1.Group("/allergies", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
 	allergiesWrite.Put("/:id", h.UpdateAllergy)
 	allergiesWrite.Delete("/:id", h.VoidAllergy)
+
+	conditionsWrite := v1.Group("/conditions", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
+	conditionsWrite.Put("/:id", h.UpdatePatientCondition)
+	conditionsWrite.Delete("/:id", h.VoidPatientCondition)
+
+	documentsRead := v1.Group("/documents", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
+	documentsRead.Get("/:id", h.GetClinicalDocument)
+
+	documentsWrite := v1.Group("/documents", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
+	documentsWrite.Put("/:id", h.UpdateClinicalDocument)
+	documentsWrite.Delete("/:id", h.VoidClinicalDocument)
 }
 
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
@@ -74,8 +89,21 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	patients := v1api.Group("/patients")
 	patients.Post("/:id/allergies", h.RecordAllergy)
 	patients.Get("/:id/allergies", h.ListAllergies)
+	patients.Post("/:id/conditions", h.RecordCondition)
+	patients.Get("/:id/conditions", h.ListPatientConditions)
+	patients.Post("/:id/documents", h.CreateClinicalDocument)
+	patients.Get("/:id/documents", h.ListClinicalDocuments)
 
 	allergies := v1api.Group("/allergies")
 	allergies.Put("/:id", h.UpdateAllergy)
 	allergies.Delete("/:id", h.VoidAllergy)
+
+	conditions := v1api.Group("/conditions")
+	conditions.Put("/:id", h.UpdatePatientCondition)
+	conditions.Delete("/:id", h.VoidPatientCondition)
+
+	documents := v1api.Group("/documents")
+	documents.Get("/:id", h.GetClinicalDocument)
+	documents.Put("/:id", h.UpdateClinicalDocument)
+	documents.Delete("/:id", h.VoidClinicalDocument)
 }

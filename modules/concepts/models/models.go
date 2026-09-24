@@ -66,6 +66,18 @@ var ListConceptsFilterOptions = []listquery.FilterOption{
 	{Field: "include_retired", Type: listquery.FieldTypeBool, Label: "Include retired concepts (excluded by default)"},
 }
 
+// ConceptRef is a minimal {id, uuid, preferred name} projection — for other
+// modules that hold an internal concept id (an allergen, a diagnosis, a
+// condition, a document type) and need it displayed, without each
+// duplicating the concepts/concept_names join themselves. Deliberately
+// lighter than ConceptListItem, which also carries class/datatype for a
+// concept-browsing UI these callers don't need.
+type ConceptRef struct {
+	ID   int    `json:"id"`
+	UUID string `json:"uuid"`
+	Name string `json:"name"`
+}
+
 // ConceptSetMember is one member of a concept set (e.g. the "Vital Signs"
 // ConvSet), as returned by the set-discovery endpoint — not a table mapping,
 // a read projection joining concepts/concept_names/concept_datatypes/

@@ -191,3 +191,30 @@ type PatientAllergy struct {
 }
 
 func (PatientAllergy) TableName() string { return "patient_allergies" }
+
+// PatientCondition is the raw persistence row — moved here from
+// modules/patients/models (dead, unreferenced there) since condition capture
+// is clinical data, not patient identity data, same reasoning that already
+// put vitals/allergies here. ConditionConcept is an internal concept id, not
+// client-facing; PatientConditionEntry (condition_requests.go) is the
+// resolved-name shape every handler actually returns.
+type PatientCondition struct {
+	ID                int64                 `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID         string                `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	ConditionConcept  *int                  `json:"condition_concept,omitempty" gorm:"column:condition_concept"`
+	ConditionNonCoded *string               `json:"condition_non_coded,omitempty" gorm:"column:condition_non_coded"`
+	CategoryConcept   *int                  `json:"category_concept,omitempty" gorm:"column:category_concept"`
+	CategoryNonCoded  *string               `json:"category_non_coded,omitempty" gorm:"column:category_non_coded"`
+	ClinicalStatus    enums.ConditionStatus `json:"clinical_status" gorm:"column:clinical_status"`
+	Laterality        enums.Laterality      `json:"laterality" gorm:"column:laterality"`
+	Severity          *enums.Severity       `json:"severity,omitempty" gorm:"column:severity"`
+	OnsetDate         *time.Time            `json:"onset_date,omitempty" gorm:"column:onset_date"`
+	EndDate           *time.Time            `json:"end_date,omitempty" gorm:"column:end_date"`
+	AdditionalDetail  *string               `json:"additional_detail,omitempty" gorm:"column:additional_detail"`
+	EncounterID       *int64                `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
+	CreatedAt         time.Time             `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	CreatedBy         *string               `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
+	Voided            bool                  `json:"voided" gorm:"column:voided"`
+}
+
+func (PatientCondition) TableName() string { return "patient_conditions" }

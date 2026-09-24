@@ -18,6 +18,28 @@ func (r *Repo) GetConceptIDByUUID(ctx context.Context, uuid string) (int, error)
 	return c.ID, nil
 }
 
+// GetConceptsByIDs resolves {uuid, preferred name} for a batch of internal
+// concept ids in one query — the cross-module read path for another
+// module's own concept-id-to-display-name lookups (see ConceptRef's own
+// doc comment), so nothing outside this package needs its own
+// concepts/concept_names join.
+func (r *Repo) GetConceptsByIDs(ctx context.Context, ids []int) ([]models.ConceptRef, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var refs []models.ConceptRef
+	err := r.db.WithContext(ctx).
+		Table(`"concepts" AS c`).
+		Select(`c.id AS id, c.uuid AS uuid, cn.name AS name`).
+		Joins(`JOIN "concept_names" cn ON cn.concept_id = c.id AND cn.locale_preferred = true AND cn.voided = false`).
+		Where("c.id IN (?)", ids).
+		Scan(&refs).Error
+	if err != nil {
+		return nil, fmt.Errorf("concepts: get concepts by ids: %w", err)
+	}
+	return refs, nil
+}
+
 var conceptSetMemberSortColumns = map[string]string{
 	"sort_weight": "cs.sort_weight",
 }

@@ -39,3 +39,12 @@ type EncounterDiagnosisEntry struct {
 var EncounterDiagnosesSortOptions = []listquery.SortOption{
 	{Field: "diagnosed_at", Type: listquery.FieldTypeDate, Label: "Diagnosed at"},
 }
+
+// UpdateEncounterDiagnosisRequest carries a partial update — nil leaves it
+// unchanged. Reclassifying the condition/rank/severity isn't supported here
+// (void and re-record instead, same as clinical's allergies/conditions) —
+// only Certainty legitimately progresses after the fact (provisional →
+// confirmed).
+type UpdateEncounterDiagnosisRequest struct {
+	Certainty *enums.Certainty `json:"certainty,omitempty"`
+}
