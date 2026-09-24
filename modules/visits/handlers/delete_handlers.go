@@ -52,3 +52,18 @@ func (h *Handler) VoidEncounter(c *pine.Ctx) error {
 	}
 	return c.SendStatus(http.StatusNoContent)
 }
+
+// RetireEncounterType handles DELETE /encounters/types/:id.
+func (h *Handler) RetireEncounterType(c *pine.Ctx) error {
+	id, err := strconv.Atoi(c.Params("id"))
+	if err != nil {
+		return h.Error(c, apierr.CodeIDRequired)
+	}
+	if err := h.repo.RetireEncounterType(c.Context(), id); err != nil {
+		if errors.Is(err, repo.ErrEncounterTypeNotFound) {
+			return h.Error(c, apierr.CodeEncounterTypeNotFound)
+		}
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+	return c.SendStatus(http.StatusNoContent)
+}

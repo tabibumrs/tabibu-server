@@ -4,6 +4,7 @@ import (
 	"github.com/BryanMwangi/pine"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/concepts"
 	"github.com/tabibumrs/tabibu-server/modules/patients"
 	"github.com/tabibumrs/tabibu-server/modules/visits/handlers"
 	"github.com/tabibumrs/tabibu-server/modules/visits/privileges"
@@ -28,11 +29,12 @@ var _ Service = (*Module)(nil)
 // constructor rename.
 type Deps struct {
 	Patients patients.Service
+	Concepts concepts.Service
 }
 
 func New(deps module.Deps, d Deps) *Module {
 	return &Module{
-		Repository: repo.New(deps.DB, d.Patients),
+		Repository: repo.New(deps.DB, d.Patients, d.Concepts),
 		auth:       deps.Auth,
 	}
 }
@@ -61,11 +63,25 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	encWrite.Put("/:id", h.UpdateEncounter)
 	encWrite.Delete("/:id", h.VoidEncounter)
 	encWrite.Post("/types", h.CreateEncounterType)
+	encWrite.Put("/types/:id", h.UpdateEncounterType)
+	encWrite.Delete("/types/:id", h.RetireEncounterType)
+	encWrite.Post("/roles", h.CreateEncounterRole)
+	encWrite.Post("/:id/diagnoses", h.CreateEncounterDiagnosis)
+	encWrite.Post("/:id/providers", h.AddEncounterProvider)
 
 	encRead := v1.Group("/encounters", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
 	encRead.Get("/", h.ListEncounters) // ?patient_id=/?visit_id=/... — see ListEncountersFilters
 	encRead.Get("/types", h.ListEncounterTypes)
+	encRead.Get("/roles", h.ListEncounterRoles)
 	encRead.Get("/:id", h.GetEncounter)
+	encRead.Get("/:id/diagnoses", h.ListEncounterDiagnoses)
+	encRead.Get("/:id/providers", h.ListEncounterProviders)
+
+	diagnosesWrite := v1.Group("/diagnoses", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
+	diagnosesWrite.Delete("/:id", h.VoidEncounterDiagnosis)
+
+	providersWrite := v1.Group("/providers", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
+	providersWrite.Delete("/:id", h.RemoveEncounterProvider)
 }
 
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
@@ -84,7 +100,21 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	e.Get("/", h.ListEncounters)
 	e.Get("/types", h.ListEncounterTypes)
 	e.Post("/types", h.CreateEncounterType)
+	e.Put("/types/:id", h.UpdateEncounterType)
+	e.Delete("/types/:id", h.RetireEncounterType)
+	e.Get("/roles", h.ListEncounterRoles)
+	e.Post("/roles", h.CreateEncounterRole)
 	e.Get("/:id", h.GetEncounter)
 	e.Put("/:id", h.UpdateEncounter)
 	e.Delete("/:id", h.VoidEncounter)
+	e.Post("/:id/diagnoses", h.CreateEncounterDiagnosis)
+	e.Get("/:id/diagnoses", h.ListEncounterDiagnoses)
+	e.Post("/:id/providers", h.AddEncounterProvider)
+	e.Get("/:id/providers", h.ListEncounterProviders)
+
+	d := v1api.Group("/diagnoses")
+	d.Delete("/:id", h.VoidEncounterDiagnosis)
+
+	pr := v1api.Group("/providers")
+	pr.Delete("/:id", h.RemoveEncounterProvider)
 }

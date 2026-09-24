@@ -52,6 +52,13 @@ type ListVisitsFilters struct {
 	CareSetting           enums.CareSetting
 }
 
+// ListVisitsIncludeOptions declares which ?include= names GET /visits
+// supports, exposed via options.includes — mirrors modules/patients'
+// active_visit include exactly (see repo.Repo.resolveIncludes).
+var ListVisitsIncludeOptions = []listquery.IncludeOption{
+	{Name: "patient", Label: "The visit's patient, with core demographics"},
+}
+
 var ListVisitsFilterOptions = []listquery.FilterOption{
 	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by patient name or phone"},
 	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Exact patient id"},

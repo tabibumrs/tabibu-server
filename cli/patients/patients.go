@@ -27,7 +27,7 @@ you want a bare demographic record with no patient role attached.`,
 func patientsRegisterCmd() *cobra.Command {
 	var (
 		givenName, familyName, sex, salutation, middleName string
-		birthdate, bloodGroup, allergyStatus               string
+		birthdate, bloodGroup                              string
 		email, phone                                       string
 		birthdateEstimated                                 bool
 	)
@@ -58,7 +58,6 @@ Requires an API key.`,
 				"birthdate":           birthdate,
 				"birthdate_estimated": birthdateEstimated,
 				"blood_group":         bloodGroup,
-				"allergy_status":      allergyStatus,
 				"primary_phone":       phone,
 				"email":               email,
 			}
@@ -78,7 +77,6 @@ Requires an API key.`,
 	c.Flags().StringVar(&birthdate, "birthdate", "", "birthdate in YYYY-MM-DD format")
 	c.Flags().BoolVar(&birthdateEstimated, "birthdate-estimated", false, "set if birthdate is estimated")
 	c.Flags().StringVar(&bloodGroup, "blood-group", "", "blood group e.g. A+, O-")
-	c.Flags().StringVar(&allergyStatus, "allergy-status", "unknown", "allergy status")
 	c.Flags().StringVar(&email, "email", "", "email address")
 	c.Flags().StringVar(&phone, "phone", "", "primary phone number")
 	_ = c.MarkFlagRequired("given-name")
@@ -203,7 +201,7 @@ func patientsGetCmd() *cobra.Command {
 func patientsUpdateCmd() *cobra.Command {
 	var (
 		givenName, familyName, sex, salutation, middleName string
-		birthdate, bloodGroup, allergyStatus               string
+		birthdate, bloodGroup                              string
 		email, phone, altPhone                             string
 		birthdateEstimated                                 bool
 	)
@@ -212,12 +210,10 @@ func patientsUpdateCmd() *cobra.Command {
 		Short: "Update a patient record",
 		Long: `Update a patient record. Only the flags you pass are changed — omit a
 flag to leave that field as-is. Covers both the patient-only fields
-(blood group, allergy status) and the underlying person's demographics.
-
-Requires an API key.`,
-		Args: cobra.ExactArgs(1),
-		Example: `  tabibu patients update <uuid> --allergy-status "penicillin"
-  tabibu patients update <uuid> --phone +254700000000 --blood-group O+`,
+(blood group) and the underlying person's demographics. Allergies are
+managed separately — see 'tabibu clinical allergies'.`,
+		Args:    cobra.ExactArgs(1),
+		Example: `  tabibu patients update <uuid> --phone +254700000000 --blood-group O+`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
 			if err != nil {
@@ -251,9 +247,6 @@ Requires an API key.`,
 			if bloodGroup != "" {
 				body["blood_group"] = bloodGroup
 			}
-			if allergyStatus != "" {
-				body["allergy_status"] = allergyStatus
-			}
 			if email != "" {
 				body["email"] = email
 			}
@@ -279,7 +272,6 @@ Requires an API key.`,
 	c.Flags().StringVar(&birthdate, "birthdate", "", "birthdate in YYYY-MM-DD format")
 	c.Flags().BoolVar(&birthdateEstimated, "birthdate-estimated", false, "set if birthdate is estimated")
 	c.Flags().StringVar(&bloodGroup, "blood-group", "", "blood group e.g. A+, O-")
-	c.Flags().StringVar(&allergyStatus, "allergy-status", "", "allergy status")
 	c.Flags().StringVar(&email, "email", "", "email address")
 	c.Flags().StringVar(&phone, "phone", "", "primary phone number")
 	c.Flags().StringVar(&altPhone, "alt-phone", "", "alternate phone number")

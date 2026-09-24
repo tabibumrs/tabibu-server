@@ -5,12 +5,10 @@
 > here as it's built, not split into a new file per feature. Every section traces back to a
 > step in `Tabibu-AI-Docs/docs/patient_journey.md` — read that first for the *why*.
 
-**Scope of this version:** journey §1a, §1b, §1d, and §2a. §1c (Payment/Billing) is mostly
-out of scope — actual billing computation (amounts, insurance verification, receipts) is
+**Scope of this version:** journey §1a, §1b, §1d, §2a, §2b, and §2c. §1c (Payment/Billing) is
+mostly out of scope — actual billing computation (amounts, insurance verification, receipts) is
 its own future feature — but `POST /visits` now optionally accepts `payment_type`, so the
-intended payment method can be captured at registration time; see the note in §1c. §2b
-(Chief Complaint) and §2c (Queue Assignment/triage priority) are not built yet — see the
-note at the end of §2.
+intended payment method can be captured at registration time; see the note in §1c.
 
 ## Conventions
 
@@ -71,7 +69,7 @@ types are excluded unless `?include_retired=true` is passed.
 | Route | Privilege | Body | Notes |
 |---|---|---|---|
 | `POST /persons` | `persons:write` | `{sex*, given_name*, middle_name, family_name*, salutation, birthdate ("YYYY-MM-DD"), primary_phone, alt_phone, email}` | Core demographics. Already existed before this feature. |
-| `POST /patients` | `patients:write` | `{given_name*, family_name*, sex*, salutation, birthdate, birthdate_estimated, blood_group, allergy_status, primary_phone, alt_phone, email}` | Creates the linked `Person` + `Patient` row together (one call, existing behaviour) — use this instead of `POST /persons` when the person being registered *is* a patient. |
+| `POST /patients` | `patients:write` | `{given_name*, family_name*, sex*, salutation, birthdate, birthdate_estimated, blood_group, primary_phone, alt_phone, email}` | Creates the linked `Person` + `Patient` row together (one call, existing behaviour) — use this instead of `POST /persons` when the person being registered *is* a patient. Allergies are captured separately via `POST /patients/:id/allergies` (`clinical:write`), not at registration. |
 | `POST /persons/:id/address` | `persons:write` | `{preferred, address_line_1, address_line_2, village, sub_location, location, ward, sub_county, county, city, postal_code, country, latitude, longitude}` | Home address — all fields optional per the journey doc. |
 | `POST /persons/:id/next-of-kin` | `persons:write` | `{given_name*, family_name*, phone*, is_emergency_contact}` | One call creates **both** the kin's own `Person` row and a `Relationship` linking them — the frontend never orchestrates two calls for this. |
 | `POST /persons/:id/attributes` | `persons:write` | `{attribute_type*, value*}` | Generic EAV route, not language-specific — for preferred language, send `{"attribute_type": "preferred_language", "value": "sw"}`. `attribute_type` must be a name from `GET /persons/attribute-types` (seeded today: `preferred_language`, `occupation`, `marital_status`) — reusable for any future attribute type with zero new code. |
@@ -98,7 +96,7 @@ reception can record which payment method the visit intends to use. Omit it and
 | Route | Privilege | Body | Notes |
 |---|---|---|---|
 | `POST /visits` | `visits:write` | `{patient_id*, visit_type_id, department_id, payment_type}` | Starts the visit. `visit_type_id` defaults to the seeded "Outpatient" type if omitted. `payment_type` is optional — one of `cash`, `mpesa`, `private_insurance`, `sha` — and only records the intended method; it does not trigger any billing computation. |
-| `POST /patients/:id/queue` | `patients:write` | `{visit_id*, service, department_id}` | Seeds the initial queue entry. `service` defaults to `"triage"` if omitted. Priority is **not** settable here — it stays at its default (`not_urgent`); triage-priority assignment (journey §2c) is a separate, later feature that will `PUT` this same row. |
+| `POST /patients/:id/queue` | `patients:write` | `{visit_id*, service, department_id, priority}` | Seeds the initial queue entry. `service` defaults to `"triage"`, `priority` to `not_urgent`, if omitted. Re-assigning priority later (journey §2c) is `PUT /patients/:id/queue/:queueId` on this same row — see §2c below. |
 
 Read counterparts: `GET /visits/:id`, `GET /visits?patient_id=<uuid>`, `GET /patients/:id/queue`.
 
@@ -194,9 +192,23 @@ record stays meaningful even if the concept's ranges are edited later.
 
 Read counterpart: `GET /encounters/:id/vitals` (`clinical:read`) — same response shape.
 
-### 2b / 2c — not built in this version
+### 2b. Chief Complaint
 
-Chief complaint capture (§2b) and triage-priority/queue-category assignment (§2c) are
-separate, later work. The schema already has ready-made extension points for both
-(`encounters.chief_complaint`, `patient_queues.priority`) — no migration will be needed to
-add them.
+Captured as part of the encounter, not a separate route: `chief_complaint` is an optional
+field on both `POST /visits/:id/encounters` (Step 2 above) and `PUT /encounters/:id`, so it
+can be set at triage-encounter creation or added/edited afterward.
+
+### 2c. Queue Priority / Department Re-assignment
+
+```
+PUT /patients/:id/queue/:queueId
+```
+Privilege: `patients:write`. Body: `{service, department_id, priority}` — every field is
+optional and only the ones sent are changed. This is the same row `POST /patients/:id/queue`
+(§1d) created; re-assigning triage priority after further assessment, or moving the entry to
+a different department, both go through this one route. There is no separate "queue category"
+concept beyond the three-value `priority` enum (`emergency`/`urgent`/`not_urgent`).
+
+The queue is ephemeral by design: `patient_queues` has no status/void column, and closing a
+visit (`PUT /visits/:id {"status": "closed"}`) deletes that visit's queue entries — there is
+no "mark as seen" step to call separately.

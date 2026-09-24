@@ -184,7 +184,7 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	// (design.md §4's per-module Deps-struct cross-module wiring convention).
 	conceptsModule := concepts.New(deps, cfg.Concepts, cfg.ConfigFilePath)
 	patientsModule := patients.New(deps, patients.Deps{Persons: personsModule.Service()})
-	visitsModule := visits.New(deps, visits.Deps{Patients: patientsModule.Service()})
+	visitsModule := visits.New(deps, visits.Deps{Patients: patientsModule.Service(), Concepts: conceptsModule.Service()})
 	clinicalModule := clinical.New(deps, clinical.Deps{Concepts: conceptsModule.Service(), Visits: visitsModule.Service()})
 
 	extRuntime := pkgextension.New(pkgextension.Deps{

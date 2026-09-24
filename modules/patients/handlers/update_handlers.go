@@ -16,7 +16,6 @@ import (
 
 type updatePatientRequest struct {
 	BloodGroup         *enums.BloodGroup `json:"blood_group"`
-	AllergyStatus      *string           `json:"allergy_status"`
 	GivenName          *string           `json:"given_name"`
 	MiddleName         *string           `json:"middle_name"`
 	FamilyName         *string           `json:"family_name"`
@@ -57,7 +56,6 @@ func (h *Handler) UpdatePatient(c *pine.Ctx) error {
 
 	updateReq := models.UpdatePatientRequest{
 		BloodGroup:         req.BloodGroup,
-		AllergyStatus:      req.AllergyStatus,
 		GivenName:          req.GivenName,
 		MiddleName:         req.MiddleName,
 		FamilyName:         req.FamilyName,

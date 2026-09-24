@@ -49,7 +49,47 @@ func (r *Repo) listVisitsQuery(filters models.ListVisitsFilters, resolvedPatient
 // "visits matching a search" (PatientQuery/PatientIdentifier and
 // VisitTypeName, each resolved to an id set before the main query rather
 // than joined directly) — whichever filters the caller sets.
-func (r *Repo) ListVisits(ctx context.Context, filters models.ListVisitsFilters, p listquery.Params) (listquery.Page[models.Visit], error) {
+//
+// includeNames requests bulk-resolved ?include= data (see
+// models.ListVisitsIncludeOptions) — nil/empty is the common case, runs no
+// differently than before this parameter existed. Non-empty wraps the query
+// and the include resolution in one transaction, same pattern as
+// modules/patients' own ListPatients.
+func (r *Repo) ListVisits(ctx context.Context, filters models.ListVisitsFilters, p listquery.Params, includeNames []string) (listquery.Page[models.Visit], error) {
+	if len(includeNames) == 0 {
+		return r.listVisitsPage(ctx, filters, p)
+	}
+
+	var page listquery.Page[models.Visit]
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		txRepo := &Repo{db: tx, patients: r.patients, concepts: r.concepts}
+		var err error
+		page, err = txRepo.listVisitsPage(ctx, filters, p)
+		if err != nil {
+			return err
+		}
+		if len(page.Data) == 0 {
+			return nil
+		}
+		ids := make([]string, len(page.Data))
+		for i, v := range page.Data {
+			ids[i] = v.PatientID
+		}
+		included, err := txRepo.resolveVisitIncludes(ctx, includeNames, ids)
+		if err != nil {
+			return err
+		}
+		page.Included = included
+		return nil
+	})
+	if err != nil {
+		return listquery.Page[models.Visit]{}, err
+	}
+	page.Options.Includes = models.ListVisitsIncludeOptions
+	return page, nil
+}
+
+func (r *Repo) listVisitsPage(ctx context.Context, filters models.ListVisitsFilters, p listquery.Params) (listquery.Page[models.Visit], error) {
 	// Resolve the patient name/identifier search once, up front, so a
 	// zero-match search short-circuits to an empty page instead of running
 	// `patient_id IN ()` — GORM/Postgres don't handle an empty IN-list

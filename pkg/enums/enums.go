@@ -12,6 +12,44 @@ import (
 )
 
 // --------------------------------------------------------------------------
+// AllergyCategory — allergy_category_enum
+// --------------------------------------------------------------------------
+
+type AllergyCategory string
+
+const (
+	AllergyCategoryDrug        AllergyCategory = "drug"
+	AllergyCategoryFood        AllergyCategory = "food"
+	AllergyCategoryEnvironment AllergyCategory = "environment"
+	AllergyCategoryOther       AllergyCategory = "other"
+)
+
+func (a *AllergyCategory) UnmarshalJSON(data []byte) error {
+	var raw string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	v := AllergyCategory(strings.ToLower(strings.TrimSpace(raw)))
+	switch v {
+	case AllergyCategoryDrug, AllergyCategoryFood, AllergyCategoryEnvironment, AllergyCategoryOther:
+		*a = v
+		return nil
+	}
+	return fmt.Errorf("invalid allergy_category %q: must be drug, food, environment, or other", raw)
+}
+
+func (a *AllergyCategory) Scan(value interface{}) error {
+	s, ok := value.(string)
+	if !ok {
+		return fmt.Errorf("AllergyCategory: expected string, got %T", value)
+	}
+	*a = AllergyCategory(s)
+	return nil
+}
+
+func (a AllergyCategory) Value() (driver.Value, error) { return string(a), nil }
+
+// --------------------------------------------------------------------------
 // AppointmentStatus — appointment_status_enum
 // --------------------------------------------------------------------------
 

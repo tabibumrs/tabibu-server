@@ -10,7 +10,7 @@ import (
 )
 
 // UpdatePatient applies only the fields req sets. Patient-owned fields
-// (BloodGroup/AllergyStatus) are written directly; person-owned fields are
+// (BloodGroup) are written directly; person-owned fields are
 // forwarded to persons.Service.UpdatePerson — patients doesn't touch the
 // persons table directly, same as admin's UpdateUser. As with
 // Register/CreateUserWithPerson, the two writes can't share one DB
@@ -19,9 +19,6 @@ func (r *Repo) UpdatePatient(ctx context.Context, id string, req models.UpdatePa
 	patientUpdates := map[string]any{}
 	if req.BloodGroup != nil {
 		patientUpdates["blood_group"] = *req.BloodGroup
-	}
-	if req.AllergyStatus != nil {
-		patientUpdates["allergy_status"] = *req.AllergyStatus
 	}
 	if len(patientUpdates) > 0 {
 		result := r.db.WithContext(ctx).Table("patients").

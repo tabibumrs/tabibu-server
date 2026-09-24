@@ -82,6 +82,9 @@ func (r *Repo) ListQueueEntries(ctx context.Context, filters models.ListQueueFil
 	if filters.PatientID != "" {
 		base = base.Where("patient_id = ?", filters.PatientID)
 	}
+	if filters.VisitID != 0 {
+		base = base.Where("visit_id = ?", filters.VisitID)
+	}
 	if filters.DepartmentID != 0 {
 		base = base.Where("department_id = ?", filters.DepartmentID)
 	}
@@ -104,4 +107,18 @@ func (r *Repo) ListQueueEntries(ctx context.Context, filters models.ListQueueFil
 		return listquery.Page[models.PatientQueue]{}, fmt.Errorf("patients: list queue entries: %w", err)
 	}
 	return listquery.NewPage(entries, total, p, models.PatientQueueSortOptions, models.ListQueueFilterOptions), nil
+}
+
+// DeleteQueueEntriesForVisit hard-deletes every patient_queues row for a
+// visit — patient_queues is deliberately ephemeral (no voided column, see
+// CreateQueueEntry's own doc comment): once a visit closes, its queue
+// entries should be gone, not marked done. Called by visits.Repo.UpdateVisit
+// on an active→closed transition (visits already depends on patients.Service
+// to validate a patient exists at visit-creation time — this reuses that
+// same cross-module boundary, not a new one).
+func (r *Repo) DeleteQueueEntriesForVisit(ctx context.Context, visitID int64) error {
+	if err := r.db.WithContext(ctx).Where("visit_id = ?", visitID).Delete(&models.PatientQueue{}).Error; err != nil {
+		return fmt.Errorf("patients: delete queue entries for visit: %w", err)
+	}
+	return nil
 }

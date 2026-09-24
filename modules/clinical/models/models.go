@@ -164,3 +164,30 @@ type ClinicalSession struct {
 }
 
 func (ClinicalSession) TableName() string { return "clinical_sessions" }
+
+// PatientAllergy is the raw persistence row — AllergenConcept/ReactionConcept
+// are internal concept ids, not client-facing; AllergyEntry (in
+// allergy_concepts.go) is the resolved-name shape every handler actually
+// returns.
+type PatientAllergy struct {
+	ID               int64                 `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	PatientID        string                `json:"patient_id" gorm:"column:patient_id;type:uuid"`
+	EncounterID      *int64                `json:"encounter_id,omitempty" gorm:"column:encounter_id"`
+	Category         enums.AllergyCategory `json:"category" gorm:"column:category"`
+	AllergenConcept  *int                  `json:"allergen_concept,omitempty" gorm:"column:allergen_concept"`
+	AllergenNonCoded *string               `json:"allergen_non_coded,omitempty" gorm:"column:allergen_non_coded"`
+	ReactionConcept  *int                  `json:"reaction_concept,omitempty" gorm:"column:reaction_concept"`
+	ReactionNonCoded *string               `json:"reaction_non_coded,omitempty" gorm:"column:reaction_non_coded"`
+	Severity         *enums.Severity       `json:"severity,omitempty" gorm:"column:severity"`
+	ClinicalStatus   enums.ConditionStatus `json:"clinical_status" gorm:"column:clinical_status"`
+	OnsetDate        *time.Time            `json:"onset_date,omitempty" gorm:"column:onset_date"`
+	Comment          *string               `json:"comment,omitempty" gorm:"column:comment"`
+	CreatedAt        time.Time             `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	CreatedBy        *string               `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
+	Voided           bool                  `json:"voided" gorm:"column:voided"`
+	VoidedBy         *string               `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
+	DateVoided       *time.Time            `json:"date_voided,omitempty" gorm:"column:date_voided"`
+	VoidReason       *string               `json:"void_reason,omitempty" gorm:"column:void_reason"`
+}
+
+func (PatientAllergy) TableName() string { return "patient_allergies" }

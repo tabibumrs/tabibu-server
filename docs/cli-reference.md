@@ -1367,7 +1367,6 @@ Requires an API key.
 
 | Flag | Default | Description |
 |---|---|---|
-| `--allergy-status` | `unknown` | allergy status |
 | `--birthdate` | `` | birthdate in YYYY-MM-DD format |
 | `--birthdate-estimated` | `false` | set if birthdate is estimated |
 | `--blood-group` | `` | blood group e.g. A+, O- |

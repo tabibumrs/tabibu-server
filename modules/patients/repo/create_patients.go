@@ -88,11 +88,10 @@ func (r *Repo) Register(ctx context.Context, claims auth.Claims, req models.Regi
 	}
 
 	patient := models.Patient{
-		ID:            createdPerson.ID,
-		BloodGroup:    req.BloodGroup,
-		AllergyStatus: req.AllergyStatus,
-		CreatedBy:     &claims.UserID,
-		Person:        createdPerson,
+		ID:         createdPerson.ID,
+		BloodGroup: req.BloodGroup,
+		CreatedBy:  &claims.UserID,
+		Person:     createdPerson,
 	}
 	// Omit("Person") prevents GORM from re-inserting the association row
 	// persons.MatchOrCreatePerson just matched or created.

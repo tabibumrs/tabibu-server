@@ -15,6 +15,10 @@ package enums
 // literals, so renaming or removing a const is a compile error here too.
 func Catalog() map[string][]string {
 	return map[string][]string{
+		"allergy_category": {
+			string(AllergyCategoryDrug), string(AllergyCategoryFood),
+			string(AllergyCategoryEnvironment), string(AllergyCategoryOther),
+		},
 		"appointment_status": {
 			string(AppointmentStatusScheduled), string(AppointmentStatusRescheduled),
 			string(AppointmentStatusOngoing), string(AppointmentStatusCompleted),

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/tabibumrs/tabibu-server/db"
+	"github.com/tabibumrs/tabibu-server/modules/concepts"
 	"github.com/tabibumrs/tabibu-server/modules/patients"
 	"github.com/tabibumrs/tabibu-server/modules/visits/models"
 	"github.com/tabibumrs/tabibu-server/pkg/auth"
@@ -16,7 +17,7 @@ type Repository interface {
 	CreateVisit(ctx context.Context, claims auth.Claims, req models.CreateVisitRequest) (models.Visit, error)
 	HasActiveVisit(ctx context.Context, patientID string) (bool, error)
 	GetVisit(ctx context.Context, id int64) (models.Visit, error)
-	ListVisits(ctx context.Context, filters models.ListVisitsFilters, p listquery.Params) (listquery.Page[models.Visit], error)
+	ListVisits(ctx context.Context, filters models.ListVisitsFilters, p listquery.Params, includeNames []string) (listquery.Page[models.Visit], error)
 	ListVisitTypes(ctx context.Context, filters models.ListVisitTypesFilters, p listquery.Params) (listquery.Page[models.VisitType], error)
 	UpdateVisit(ctx context.Context, id int64, req models.UpdateVisitRequest) (models.Visit, error)
 	VoidVisit(ctx context.Context, id int64, voidedBy, reason string) error
@@ -31,6 +32,16 @@ type Repository interface {
 	CreateEncounterType(ctx context.Context, name, description string) (models.EncounterType, error)
 	UpdateEncounterType(ctx context.Context, id int, req models.UpdateEncounterTypeRequest) (models.EncounterType, error)
 	RetireEncounterType(ctx context.Context, id int) error
+
+	CreateEncounterDiagnosis(ctx context.Context, claims auth.Claims, encounterID int64, req models.CreateEncounterDiagnosisRequest) (models.EncounterDiagnosisEntry, error)
+	ListEncounterDiagnoses(ctx context.Context, encounterID int64) ([]models.EncounterDiagnosisEntry, error)
+	VoidEncounterDiagnosis(ctx context.Context, id int64) error
+
+	ListEncounterRoles(ctx context.Context, filters models.ListEncounterRolesFilters, p listquery.Params) (listquery.Page[models.EncounterRole], error)
+	CreateEncounterRole(ctx context.Context, name string) (models.EncounterRole, error)
+	AddEncounterProvider(ctx context.Context, encounterID int64, req models.AddEncounterProviderRequest) (models.EncounterProviderEntry, error)
+	ListEncounterProviders(ctx context.Context, encounterID int64) ([]models.EncounterProviderEntry, error)
+	RemoveEncounterProvider(ctx context.Context, id int64) error
 }
 
 // ErrPatientNotFound is returned by CreateVisit when req.PatientID doesn't
@@ -72,13 +83,30 @@ var ErrEncounterTypeNameTaken = errors.New("visits: encounter type name already 
 // retired.
 var ErrEncounterTypeNotFound = errors.New("visits: encounter type not found")
 
+// ErrConceptNotFound is returned by CreateEncounterDiagnosis when a
+// DiagnosisConceptUUID doesn't resolve to any concept.
+var ErrConceptNotFound = errors.New("visits: concept not found")
+
+// ErrDiagnosisNotFound is returned by VoidEncounterDiagnosis when the
+// target row doesn't exist or is already voided.
+var ErrDiagnosisNotFound = errors.New("visits: diagnosis not found")
+
+// ErrEncounterRoleNotFound is returned by AddEncounterProvider when
+// req.EncounterRoleID doesn't resolve to a non-retired encounter_roles row.
+var ErrEncounterRoleNotFound = errors.New("visits: encounter role not found")
+
+// ErrEncounterProviderNotFound is returned by RemoveEncounterProvider when
+// the target row doesn't exist or is already voided.
+var ErrEncounterProviderNotFound = errors.New("visits: encounter provider not found")
+
 var _ Repository = (*Repo)(nil)
 
 type Repo struct {
 	db       *gorm.DB
 	patients patients.Service
+	concepts concepts.Service
 }
 
-func New(d *db.DB, patientsService patients.Service) *Repo {
-	return &Repo{db: d.ORM, patients: patientsService}
+func New(d *db.DB, patientsService patients.Service, conceptsService concepts.Service) *Repo {
+	return &Repo{db: d.ORM, patients: patientsService, concepts: conceptsService}
 }

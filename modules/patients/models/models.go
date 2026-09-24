@@ -9,16 +9,15 @@ import (
 )
 
 type Patient struct {
-	ID            string               `json:"id" gorm:"primaryKey;column:id;type:uuid"`
-	BloodGroup    *enums.BloodGroup    `json:"blood_group,omitempty" gorm:"column:blood_group"`
-	AllergyStatus string               `json:"allergy_status" gorm:"column:allergy_status"`
-	CreatedAt     time.Time            `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	CreatedBy     *string              `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
-	Voided        bool                 `json:"voided" gorm:"column:voided"`
-	VoidedBy      *string              `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
-	DateVoided    *time.Time           `json:"date_voided,omitempty" gorm:"column:date_voided"`
-	VoidReason    *string              `json:"void_reason,omitempty" gorm:"column:void_reason"`
-	Person        personsmodels.Person `json:"person" gorm:"foreignKey:ID;references:ID"`
+	ID         string               `json:"id" gorm:"primaryKey;column:id;type:uuid"`
+	BloodGroup *enums.BloodGroup    `json:"blood_group,omitempty" gorm:"column:blood_group"`
+	CreatedAt  time.Time            `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	CreatedBy  *string              `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
+	Voided     bool                 `json:"voided" gorm:"column:voided"`
+	VoidedBy   *string              `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
+	DateVoided *time.Time           `json:"date_voided,omitempty" gorm:"column:date_voided"`
+	VoidReason *string              `json:"void_reason,omitempty" gorm:"column:void_reason"`
+	Person     personsmodels.Person `json:"person" gorm:"foreignKey:ID;references:ID"`
 }
 
 func (Patient) TableName() string { return "patients" }
@@ -82,21 +81,18 @@ type RegisterRequest struct {
 	Birthdate          string            `json:"birthdate"`
 	BirthdateEstimated bool              `json:"birthdate_estimated"`
 	BloodGroup         *enums.BloodGroup `json:"blood_group"`
-	AllergyStatus      string            `json:"allergy_status"`
 	Phone              string            `json:"primary_phone"`
 	AltPhone           string            `json:"alt_phone"`
 	Email              string            `json:"email"`
 }
 
 // UpdatePatientRequest carries a partial update — nil fields are left
-// unchanged. Covers both patient-owned fields (BloodGroup/AllergyStatus,
-// applied directly) and person-owned fields (forwarded to
-// persons.Service.UpdatePerson — patients doesn't touch the persons table
-// directly, same as admin's UpdateUser).
+// unchanged. Covers both patient-owned fields (BloodGroup, applied directly)
+// and person-owned fields (forwarded to persons.Service.UpdatePerson —
+// patients doesn't touch the persons table directly, same as admin's
+// UpdateUser).
 type UpdatePatientRequest struct {
-	BloodGroup    *enums.BloodGroup
-	AllergyStatus *string
-
+	BloodGroup         *enums.BloodGroup
 	GivenName          *string
 	MiddleName         *string
 	FamilyName         *string
@@ -220,12 +216,14 @@ var PatientQueueSortOptions = []listquery.SortOption{
 // pattern as clinical's ListVitalsFilters.
 type ListQueueFilters struct {
 	PatientID    string
+	VisitID      int64
 	DepartmentID int64
 	Priority     enums.TriagePriority
 }
 
 var ListQueueFilterOptions = []listquery.FilterOption{
 	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Filter by patient id"},
+	{Field: "visit_id", Type: listquery.FieldTypeInt, Label: "Filter by visit id"},
 	{Field: "department_id", Type: listquery.FieldTypeInt, Label: "Filter by department id"},
 	{Field: "priority", Type: listquery.FieldTypeEnum, EnumName: "triage_priority", Label: "Filter by triage priority"},
 }

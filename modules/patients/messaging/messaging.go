@@ -43,8 +43,8 @@ func (m *Manager) onPersonUpdated(ctx context.Context, msg broker.Message) error
 		return fmt.Errorf("patients: unmarshal person update: %w", err)
 	}
 	// evt.Person is the fresh row, but the Patient-only fields (blood_group,
-	// allergy_status, ...) still only exist patients-side — re-fetch by id
-	// rather than trying to assemble a Patient from the Person payload alone.
+	// ...) still only exist patients-side — re-fetch by id rather than
+	// trying to assemble a Patient from the Person payload alone.
 	patient, err := m.patients.GetPatient(ctx, evt.Person.ID)
 	if err != nil {
 		return nil // not a patient — expected for most person updates (e.g. next-of-kin edits), not an error

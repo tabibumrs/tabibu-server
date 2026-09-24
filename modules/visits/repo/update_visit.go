@@ -60,6 +60,21 @@ func (r *Repo) UpdateVisit(ctx context.Context, id int64, req models.UpdateVisit
 	if result.RowsAffected == 0 {
 		return models.Visit{}, ErrVisitNotFound
 	}
+
+	// The queue is deliberately ephemeral (see patients.Repo.
+	// DeleteQueueEntriesForVisit's own doc comment) — a closed visit has
+	// nothing left to wait for, so its queue entries are deleted, not
+	// marked done. Best-effort: a failed delete here doesn't roll back the
+	// status change already committed above (same accepted cross-module,
+	// non-transactional tradeoff as patients.Register/persons.
+	// MatchOrCreatePerson elsewhere in this codebase) — logged by the
+	// caller if it matters, not retried.
+	if req.Status != nil && *req.Status == enums.VisitStatusClosed {
+		if err := r.patients.DeleteQueueEntriesForVisit(ctx, id); err != nil {
+			return models.Visit{}, fmt.Errorf("visits: update visit: delete queue entries: %w", err)
+		}
+	}
+
 	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&existing).Error; err != nil {
 		return models.Visit{}, fmt.Errorf("visits: update visit: refetch: %w", err)
 	}

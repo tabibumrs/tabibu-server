@@ -144,6 +144,26 @@ func (r *Repo) listPatientsPage(ctx context.Context, db *gorm.DB, filters models
 	return listquery.NewPage(patients, total, p, models.ListSortOptions, models.ListFilterOptions), nil
 }
 
+// GetPatientsByIDs bulk-fetches patients (with Person preloaded) for a
+// batch of ids in one query — the reverse-direction counterpart to
+// activeVisitsForPatients (that one resolves visits for a batch of
+// patients; this resolves patients for a batch of ids some other module
+// already has, e.g. visits' own ?include=patient on GET /visits).
+func (r *Repo) GetPatientsByIDs(ctx context.Context, ids []string) ([]models.Patient, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var patients []models.Patient
+	err := r.db.WithContext(ctx).
+		Where("id IN (?) AND voided = false", ids).
+		Preload("Person").
+		Find(&patients).Error
+	if err != nil {
+		return nil, fmt.Errorf("patients: get patients by ids: %w", err)
+	}
+	return patients, nil
+}
+
 // FindPatientIDs returns every patient id matching filters, unpaginated —
 // for cross-module callers (e.g. visits' patient-name/identifier search)
 // that need the full candidate set for a WHERE...IN, not a paginated

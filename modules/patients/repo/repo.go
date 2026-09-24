@@ -26,6 +26,7 @@ type Repository interface {
 	// list_patients.go's own doc comment).
 	ListPatients(ctx context.Context, filters models.ListFilters, p listquery.Params, includeNames []string) (listquery.Page[models.Patient], error)
 	FindPatientIDs(ctx context.Context, filters models.ListFilters) ([]string, error)
+	GetPatientsByIDs(ctx context.Context, ids []string) ([]models.Patient, error)
 	UpdatePatient(ctx context.Context, id string, req models.UpdatePatientRequest) (models.Patient, error)
 	VoidPatient(ctx context.Context, id, voidedBy, reason string) (models.Patient, error)
 
@@ -38,6 +39,7 @@ type Repository interface {
 	CreateQueueEntry(ctx context.Context, patientID string, visitID int64, service string, departmentID *int64, priority enums.TriagePriority) (models.PatientQueue, error)
 	ListQueueEntries(ctx context.Context, filters models.ListQueueFilters, p listquery.Params) (listquery.Page[models.PatientQueue], error)
 	UpdateQueueEntry(ctx context.Context, id int64, req models.UpdateQueueEntryRequest) (models.PatientQueue, error)
+	DeleteQueueEntriesForVisit(ctx context.Context, visitID int64) error
 }
 
 // ErrUnknownIdentifierType is returned when an identifier_type name doesn't

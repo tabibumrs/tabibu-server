@@ -51,6 +51,16 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	vitals := v1.Group("/vitals", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
 	vitals.Get("/", h.ListVitals) // ?patient_id= — see ListVitalsFilters
+
+	patientsWrite := v1.Group("/patients", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
+	patientsWrite.Post("/:id/allergies", h.RecordAllergy)
+
+	patientsRead := v1.Group("/patients", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
+	patientsRead.Get("/:id/allergies", h.ListAllergies)
+
+	allergiesWrite := v1.Group("/allergies", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
+	allergiesWrite.Put("/:id", h.UpdateAllergy)
+	allergiesWrite.Delete("/:id", h.VoidAllergy)
 }
 
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
@@ -60,4 +70,12 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Get("/:id/vitals", h.GetVitals)
 
 	v1api.Group("/vitals").Get("/", h.ListVitals)
+
+	patients := v1api.Group("/patients")
+	patients.Post("/:id/allergies", h.RecordAllergy)
+	patients.Get("/:id/allergies", h.ListAllergies)
+
+	allergies := v1api.Group("/allergies")
+	allergies.Put("/:id", h.UpdateAllergy)
+	allergies.Delete("/:id", h.VoidAllergy)
 }

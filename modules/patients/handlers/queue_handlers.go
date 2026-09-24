@@ -99,6 +99,11 @@ func (h *Handler) ListQueueEntries(c *pine.Ctx) error {
 	}
 
 	filters := models.ListQueueFilters{PatientID: c.Query("patient_id")}
+	if v := c.Query("visit_id"); v != "" {
+		if n, err := listquery.ParseUintQuery(v); err == nil {
+			filters.VisitID = int64(n)
+		}
+	}
 	if v := c.Query("department_id"); v != "" {
 		if n, err := listquery.ParseUintQuery(v); err == nil {
 			filters.DepartmentID = int64(n)

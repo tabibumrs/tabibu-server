@@ -24,13 +24,15 @@ queued" (no filters) and "one patient's own queue history" (--patient-id).`,
 func queueListCmd() *cobra.Command {
 	var patientID, priority string
 	var departmentID int
+	var visitID int64
 	var pg cli.PaginationFlags
 	c := &cobra.Command{
 		Use:   "list",
-		Short: "List queue entries, optionally filtered by patient/department/priority",
+		Short: "List queue entries, optionally filtered by patient/visit/department/priority",
 		Long: `List queue entries. Every filter is optional and they combine freely:
 
   --patient-id     exact match — "list this patient's queue history"
+  --visit-id       exact match — "this visit's current queue entry, if any"
   --department-id  filter by department id
   --priority       emergency, urgent, or not_urgent
 
@@ -39,6 +41,7 @@ move through the list, and --sort/--order to change how it's ordered
 (created_at is the only sortable field today).`,
 		Example: `  tabibu patients queue list
   tabibu patients queue list --patient-id 9c1e...
+  tabibu patients queue list --visit-id 42
   tabibu patients queue list --priority emergency`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := cli.ResolveRemoteClient(cmd)
@@ -48,6 +51,9 @@ move through the list, and --sort/--order to change how it's ordered
 			v := pg.Values()
 			if patientID != "" {
 				v.Set("patient_id", patientID)
+			}
+			if visitID != 0 {
+				v.Set("visit_id", fmt.Sprintf("%d", visitID))
 			}
 			if departmentID != 0 {
 				v.Set("department_id", fmt.Sprintf("%d", departmentID))
@@ -65,6 +71,7 @@ move through the list, and --sort/--order to change how it's ordered
 		},
 	}
 	c.Flags().StringVar(&patientID, "patient-id", "", "filter by patient id")
+	c.Flags().Int64Var(&visitID, "visit-id", 0, "filter by visit id")
 	c.Flags().IntVar(&departmentID, "department-id", 0, "filter by department id")
 	c.Flags().StringVar(&priority, "priority", "", "filter by triage priority: emergency, urgent, not_urgent")
 	cli.AddPaginationFlags(c, &pg, ": created_at")
