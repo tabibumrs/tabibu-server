@@ -686,6 +686,7 @@ CREATE TABLE "public"."inventory_dispenses" (
     "dispensed_by" uuid,
     "dispensed_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "notes" text,
+    "processed_at" timestamptz,
     PRIMARY KEY ("id")
 );
 
@@ -989,13 +990,15 @@ CREATE TABLE "public"."inventory_items" (
     "unit_of_measure" text,
     "current_quantity" numeric NOT NULL DEFAULT 0,
     "reorder_level" numeric,
+    "category" text NOT NULL DEFAULT 'supply',
     "is_active" boolean NOT NULL DEFAULT true,
     "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "created_by" uuid,
     "updated_at" timestamptz,
     "updated_by" uuid,
     "retired" boolean NOT NULL DEFAULT false,
-    PRIMARY KEY ("id")
+    PRIMARY KEY ("id"),
+    CONSTRAINT "inventory_items_ck_category" CHECK ("category" IN ('drug', 'supply', 'equipment'))
 );
 -- Indexes
 CREATE INDEX "inventory_items_ix_inventory_item_dept" ON "public"."inventory_items" ("department_id", "is_active");

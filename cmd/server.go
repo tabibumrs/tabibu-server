@@ -186,6 +186,12 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	patientsModule := patients.New(deps, patients.Deps{Persons: personsModule.Service()})
 	visitsModule := visits.New(deps, visits.Deps{Patients: patientsModule.Service(), Concepts: conceptsModule.Service()})
 	clinicalModule := clinical.New(deps, clinical.Deps{Concepts: conceptsModule.Service(), Visits: visitsModule.Service()})
+	// orders → {inventory, billing}: inventory/billing's repo.Repository
+	// method signatures depend on orders.Service, so orders must be
+	// constructed first; inventory and billing don't depend on each other.
+	ordersModule := orders.New(deps, orders.Deps{Patients: patientsModule.Service(), Visits: visitsModule.Service(), Concepts: conceptsModule.Service()})
+	inventoryModule := inventory.New(deps, inventory.Deps{Orders: ordersModule.Service()})
+	billingModule := billing.New(deps, billing.Deps{Orders: ordersModule.Service(), Visits: visitsModule.Service()})
 
 	extRuntime := pkgextension.New(pkgextension.Deps{
 		Repo:       extensionrepo.New(deps.DB),
@@ -302,12 +308,12 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	mods := []module.Module{
 		adminModule,
 		patientsModule,
-		billing.New(deps),
+		billingModule,
 		clinicalModule,
 		conceptsModule,
 		forms.New(deps),
-		inventory.New(deps),
-		orders.New(deps),
+		inventoryModule,
+		ordersModule,
 		personsModule,
 		visitsModule,
 		notifications.New(deps, hub, cfg.Notifications),

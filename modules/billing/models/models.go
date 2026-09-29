@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/tabibumrs/tabibu-server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
@@ -98,3 +99,67 @@ type Payment struct {
 }
 
 func (Payment) TableName() string { return "payments" }
+
+// GenerateBillRequest triggers bill generation from a visit's non-voided
+// orders (across every encounter in the visit) — see repo.GenerateBill.
+type GenerateBillRequest struct {
+	VisitID int64 `json:"visit_id" pine:"required"`
+}
+
+// CreatePaymentRequest.Provider is validated against active
+// payment_providers rows — any active provider is accepted, not just
+// "cash" (see repo.RecordPayment's own doc comment on why this is built
+// generically now).
+type CreatePaymentRequest struct {
+	Provider string  `json:"provider" pine:"required"`
+	Amount   float64 `json:"amount" pine:"required"`
+	Notes    *string `json:"notes,omitempty"`
+}
+
+// RecordPaymentResponse — Payment is nil when the transaction is left
+// pending for a non-cash provider (no completion consumer exists yet this
+// phase); non-nil when settled immediately (the cash path).
+type RecordPaymentResponse struct {
+	Transaction Transaction `json:"transaction"`
+	Payment     *Payment    `json:"payment,omitempty"`
+}
+
+// BillWithItems is GetBill's response shape — bill items are as static as
+// an order once generated, eager-loaded here. Deliberately does NOT include
+// transactions/payment_events — that on-demand fetch is a documented future
+// deferral, not built this phase.
+type BillWithItems struct {
+	Bill
+	Items []BillItem `json:"items"`
+}
+
+// BillingSummary backs the billing screen's per-status summary cards — one
+// aggregate number per bill_status_enum value.
+type BillingSummary struct {
+	Open      float64 `json:"open"`
+	Partial   float64 `json:"partial"`
+	Paid      float64 `json:"paid"`
+	Waived    float64 `json:"waived"`
+	Cancelled int64   `json:"cancelled"`
+}
+
+var BillSortOptions = []listquery.SortOption{
+	{Field: "created_at", Type: listquery.FieldTypeDate, Label: "Date created"},
+}
+
+// ListBillsFilters — kept next to ListBillsFilterOptions so a new
+// Where(...) clause in the repo query has an obvious local reminder to
+// update it too.
+type ListBillsFilters struct {
+	Query     string
+	PatientID string
+	Status    enums.BillStatus
+	VisitID   int64
+}
+
+var ListBillsFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by bill number"},
+	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Filter by patient id"},
+	{Field: "status", Type: listquery.FieldTypeEnum, EnumName: "bill_status", Label: "Filter by bill status"},
+	{Field: "visit_id", Type: listquery.FieldTypeInt, Label: "Filter by visit id"},
+}

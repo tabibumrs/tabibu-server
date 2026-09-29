@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/tabibumrs/tabibu-server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 // GORM tags are present on these domain models because each one maps 1:1 to its
@@ -38,6 +39,11 @@ type Order struct {
 	VoidedBy              *string              `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
 	DateVoided            *time.Time           `json:"date_voided,omitempty" gorm:"column:date_voided"`
 	VoidReason            *string              `json:"void_reason,omitempty" gorm:"column:void_reason"`
+
+	// DrugOrder is populated by GetOrder when this order has a matching
+	// drug_orders row (never by ListOrders — keeps list queries lean).
+	// gorm:"-" — not a real column, filled in manually after the base fetch.
+	DrugOrder *DrugOrder `json:"drug_order,omitempty" gorm:"-"`
 }
 
 func (Order) TableName() string { return "orders" }
@@ -151,18 +157,113 @@ type DrugOrder struct {
 
 func (DrugOrder) TableName() string { return "drug_orders" }
 
-type InventoryDispense struct {
-	ID              string    `json:"id" gorm:"primaryKey;column:id;type:uuid"`
-	InventoryItemID string    `json:"inventory_item_id" gorm:"column:inventory_item_id;type:uuid"`
-	BatchID         *string   `json:"batch_id,omitempty" gorm:"column:batch_id;type:uuid"`
-	DepartmentID    int64     `json:"department_id" gorm:"column:department_id"`
-	PatientID       string    `json:"patient_id" gorm:"column:patient_id;type:uuid"`
-	OrderID         *int64    `json:"order_id,omitempty" gorm:"column:order_id"`
-	DrugOrderID     *int64    `json:"drug_order_id,omitempty" gorm:"column:drug_order_id"`
-	Quantity        float64   `json:"quantity" gorm:"column:quantity"`
-	DispensedBy     *string   `json:"dispensed_by,omitempty" gorm:"column:dispensed_by;type:uuid"`
-	DispensedAt     time.Time `json:"dispensed_at" gorm:"column:dispensed_at;autoCreateTime"`
-	Notes           *string   `json:"notes,omitempty" gorm:"column:notes"`
+// InventoryDispense moved to modules/inventory/models — the write it
+// represents (decrement stock, insert a movement row) is an inventory
+// action referencing an order, not an orders action. orders never imports
+// inventory.
+
+var OrderSortOptions = []listquery.SortOption{
+	{Field: "date_activated", Type: listquery.FieldTypeDate, Label: "Date ordered"},
 }
 
-func (InventoryDispense) TableName() string { return "inventory_dispenses" }
+// ListOrdersFilters is ListOrders' filter set — kept next to the sibling
+// ListOrdersFilterOptions so a new Where(...) clause in the repo query has
+// an obvious local reminder to update it too. HasDrugOrder lets a future
+// department screen (pharmacy) fetch only drug orders independently of any
+// concept-class classification — see design.md-adjacent plan notes: orders
+// segment by department_id, never by a derived "kind".
+type ListOrdersFilters struct {
+	Query         string
+	PatientID     string
+	EncounterID   int64
+	DepartmentID  int64
+	Status        enums.OrderStatus
+	PaymentStatus enums.PaymentStatus
+	HasDrugOrder  *bool
+}
+
+var ListOrdersFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by order number, instructions, or service name"},
+	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Filter by patient id"},
+	{Field: "encounter_id", Type: listquery.FieldTypeInt, Label: "Filter by encounter id"},
+	{Field: "department_id", Type: listquery.FieldTypeInt, Label: "Filter by department id"},
+	{Field: "status", Type: listquery.FieldTypeEnum, EnumName: "order_status", Label: "Filter by order status"},
+	{Field: "payment_status", Type: listquery.FieldTypeEnum, EnumName: "payment_status", Label: "Filter by payment status"},
+	{Field: "has_drug_order", Type: listquery.FieldTypeBool, Label: "Filter to drug orders only (or exclude them)"},
+}
+
+// CreateDrugOrderRequest carries every drug_orders column — captured in
+// full at creation time (not a minimal subset) so a future pharmacy
+// department screen has everything it needs to dispense against, without
+// any backend rework.
+type CreateDrugOrderRequest struct {
+	DrugID             *string  `json:"drug_id,omitempty"`
+	DrugNonCoded       *string  `json:"drug_non_coded,omitempty"`
+	Dose               *float64 `json:"dose,omitempty"`
+	DoseUnitConceptID  *int     `json:"dose_unit_concept_id,omitempty"`
+	DoseRouteConceptID *int     `json:"dose_route_concept_id,omitempty"`
+	Frequency          *string  `json:"frequency,omitempty"`
+	Duration           *int     `json:"duration,omitempty"`
+	DurationUnits      *int     `json:"duration_units,omitempty"`
+	Quantity           *float64 `json:"quantity,omitempty"`
+	QuantityUnits      *int     `json:"quantity_units,omitempty"`
+	NumRefills         *int     `json:"num_refills,omitempty"`
+	AsNeeded           bool     `json:"as_needed,omitempty"`
+	DosingInstructions *string  `json:"dosing_instructions,omitempty"`
+}
+
+// CreateOrderRequest builds a plain order, or — when DrugOrder is set — a
+// drug order sharing the same id (see repo.CreateOrder). OrderableID, when
+// set, locks the new order's UnitPrice from the resolved orderable's price
+// at creation time.
+type CreateOrderRequest struct {
+	PatientID            string                  `json:"patient_id" pine:"required"`
+	EncounterID          int64                   `json:"encounter_id" pine:"required"`
+	OrderableID          *int64                  `json:"orderable_id,omitempty"`
+	ConceptID            int                     `json:"concept_id"`
+	DepartmentID         int64                   `json:"department_id" pine:"required"`
+	CareSetting          enums.CareSetting       `json:"care_setting,omitempty"`
+	Priority             enums.TriagePriority    `json:"priority,omitempty"`
+	Instructions         *string                 `json:"instructions,omitempty"`
+	OrderReasonConceptID *int                    `json:"order_reason_concept_id,omitempty"`
+	ScheduledDate        *time.Time              `json:"scheduled_date,omitempty"`
+	DrugOrder            *CreateDrugOrderRequest `json:"drug_order,omitempty"`
+}
+
+// UpdateOrderRequest carries a partial update — nil fields are left
+// unchanged.
+type UpdateOrderRequest struct {
+	Status        *enums.OrderStatus `json:"status,omitempty"`
+	Instructions  *string            `json:"instructions,omitempty"`
+	DateFulfilled *time.Time         `json:"date_fulfilled,omitempty"`
+}
+
+var ListOrderablesFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by code"},
+	{Field: "department_id", Type: listquery.FieldTypeInt, Label: "Filter by department id"},
+	{Field: "is_active", Type: listquery.FieldTypeBool, Label: "Filter by active status"},
+}
+
+type ListOrderablesFilters struct {
+	Query        string
+	DepartmentID int64
+	IsActive     *bool
+}
+
+var OrderableSortOptions = []listquery.SortOption{
+	{Field: "code", Type: listquery.FieldTypeString, Label: "Code"},
+}
+
+var ListDrugsFilterOptions = []listquery.FilterOption{
+	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by generic name"},
+	{Field: "is_active", Type: listquery.FieldTypeBool, Label: "Filter by active status"},
+}
+
+type ListDrugsFilters struct {
+	Query    string
+	IsActive *bool
+}
+
+var DrugSortOptions = []listquery.SortOption{
+	{Field: "generic_name", Type: listquery.FieldTypeString, Label: "Generic name"},
+}

@@ -110,6 +110,16 @@ var (
 	CodeInvalidPerPageParam            = newCode("invalid_per_page_param", http.StatusBadRequest, "per_page must be a positive integer")
 	CodeInvalidSortField               = newCode("invalid_sort_field", http.StatusBadRequest, "invalid sort field")
 	CodeInvalidSortOrder               = newCode("invalid_sort_order", http.StatusBadRequest, "order must be 'asc' or 'desc'")
+	CodeEncounterIDRequired            = newCode("encounter_id_required", http.StatusBadRequest, "encounter_id is required")
+	CodeDepartmentIDRequired           = newCode("department_id_required", http.StatusBadRequest, "department_id is required")
+	CodeProviderRequired               = newCode("provider_required", http.StatusBadRequest, "provider is required")
+	CodeAmountRequired                 = newCode("amount_required", http.StatusBadRequest, "amount must be greater than zero")
+	CodeInventoryItemIDRequired        = newCode("inventory_item_id_required", http.StatusBadRequest, "inventory_item_id is required")
+	CodeItemNameAndCodeRequired        = newCode("item_name_and_code_required", http.StatusBadRequest, "item_name and item_code are required")
+	CodeReorderLevelRequired           = newCode("reorder_level_required", http.StatusBadRequest, "reorder_level is required")
+	CodeReasonRequired                 = newCode("reason_required", http.StatusBadRequest, "reason is required")
+	CodeBatchNumberAndQuantityRequired = newCode("batch_number_and_quantity_required", http.StatusBadRequest, "batch_number and a positive quantity are required")
+	CodeExpiryDateRequiredForDrug      = newCode("expiry_date_required_for_drug", http.StatusBadRequest, "expiry_date is required for drug-category items")
 )
 
 // 401 Unauthorized
@@ -161,6 +171,11 @@ var (
 	CodeDocumentNotFound          = newCode("document_not_found", http.StatusNotFound, "document not found")
 	CodeEncounterRoleNotFound     = newCode("encounter_role_not_found", http.StatusNotFound, "encounter role not found")
 	CodeEncounterProviderNotFound = newCode("encounter_provider_not_found", http.StatusNotFound, "encounter provider not found")
+	CodeOrderableNotFound         = newCode("orderable_not_found", http.StatusNotFound, "orderable not found")
+	CodeOrderNotFound             = newCode("order_not_found", http.StatusNotFound, "order not found")
+	CodeDrugNotFound              = newCode("drug_not_found", http.StatusNotFound, "drug not found")
+	CodeBillNotFound              = newCode("bill_not_found", http.StatusNotFound, "bill not found")
+	CodeInventoryItemNotFound     = newCode("inventory_item_not_found", http.StatusNotFound, "inventory item not found")
 )
 
 // 409 Conflict
@@ -174,10 +189,17 @@ var (
 	CodeRelationshipTypeNameTaken = newCode("relationship_type_name_taken", http.StatusConflict, "relationship type name is already taken")
 	CodePatientHasActiveVisit     = newCode("patient_has_active_visit", http.StatusConflict, "patient already has an active visit")
 	CodeVisitNotActive            = newCode("visit_not_active", http.StatusConflict, "visit is not active")
+	CodeBillAlreadyExists         = newCode("bill_already_exists", http.StatusConflict, "a bill already exists for this visit")
+	CodeOverpayment               = newCode("overpayment", http.StatusConflict, "amount exceeds the bill's outstanding balance")
+	CodeInsufficientStock         = newCode("insufficient_stock", http.StatusConflict, "insufficient stock for this quantity")
+	CodeDuplicateItemCode         = newCode("duplicate_item_code", http.StatusConflict, "item_code is already in use")
 )
 
 // 423 Locked
 var CodeAccountLocked = newCode("account_locked", http.StatusLocked, "account temporarily locked due to repeated failed login attempts")
+
+// 501 Not Implemented
+var CodeProviderNotSupported = newCode("provider_not_supported", http.StatusNotImplemented, "payment provider is unknown or not active")
 
 // 500 Internal Server Error
 var (
