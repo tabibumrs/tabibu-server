@@ -15,6 +15,8 @@ import (
 	cliconfig "github.com/tabibumrs/tabibu-server/cli/config"
 	clidb "github.com/tabibumrs/tabibu-server/cli/db"
 	cliextension "github.com/tabibumrs/tabibu-server/cli/extension"
+	cliinventory "github.com/tabibumrs/tabibu-server/cli/inventory"
+	cliorders "github.com/tabibumrs/tabibu-server/cli/orders"
 	clipatients "github.com/tabibumrs/tabibu-server/cli/patients"
 	clipersons "github.com/tabibumrs/tabibu-server/cli/persons"
 	cliserver "github.com/tabibumrs/tabibu-server/cli/server"
@@ -91,6 +93,8 @@ printing it (falls back to stdout if the extension isn't .json).`,
 		clivisits.Cmd(),
 		cliextension.Cmd(cfgPtr),
 		cliconcepts.Cmd(cfgPtr),
+		cliinventory.Cmd(),
+		cliorders.Cmd(),
 	)
 
 	return root

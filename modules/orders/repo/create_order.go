@@ -14,10 +14,14 @@ import (
 // When req.OrderableID is set, the orderable's current price is locked into
 // the new order's UnitPrice ("price locked in at the time of ordering" —
 // later orderable price changes never retroactively affect an already-placed
-// order). When req.DrugOrder is set, a matching drug_orders row is inserted
-// in the same transaction, sharing the new order's id — drug_orders has no
-// primary-key default of its own; it is a 1:1 extension of orders.id
-// (OpenMRS's DrugOrder-extends-Order pattern).
+// order), and if that orderable links to an inventory item, its current
+// stock is surfaced on the response as AvailableStockAtOrder — informational
+// only, never blocks order creation. When req.DrugOrder is set, a matching
+// drug_orders row is inserted in the same transaction, sharing the new
+// order's id — drug_orders has no primary-key default of its own; it is a
+// 1:1 extension of orders.id (OpenMRS's DrugOrder-extends-Order pattern) —
+// and the same stock lookup runs against the drug's linked inventory item,
+// if any.
 func (r *Repo) CreateOrder(ctx context.Context, claims auth.Claims, req models.CreateOrderRequest) (models.Order, error) {
 	if _, err := r.patients.GetPatient(ctx, req.PatientID); err != nil {
 		return models.Order{}, fmt.Errorf("orders: create order: %w", ErrPatientNotFound)
@@ -27,18 +31,27 @@ func (r *Repo) CreateOrder(ctx context.Context, claims auth.Claims, req models.C
 	}
 
 	var unitPrice *float64
+	var availableStock *float64
 	if req.OrderableID != nil {
-		var orderable models.Orderable
-		if err := r.db.WithContext(ctx).Where("id = ? AND retired = false", *req.OrderableID).First(&orderable).Error; err != nil {
+		orderable, err := r.inventory.GetOrderable(ctx, *req.OrderableID)
+		if err != nil {
 			return models.Order{}, fmt.Errorf("orders: create order: %w", ErrOrderableNotFound)
 		}
 		unitPrice = &orderable.Price
+		if orderable.InventoryItemID != nil {
+			if item, err := r.inventory.GetInventoryItem(ctx, *orderable.InventoryItemID); err == nil {
+				availableStock = &item.CurrentQuantity
+			}
+		}
 	}
 
 	if req.DrugOrder != nil && req.DrugOrder.DrugID != nil {
-		var drug models.Drug
-		if err := r.db.WithContext(ctx).Where("id = ? AND is_active = true", *req.DrugOrder.DrugID).First(&drug).Error; err != nil {
+		drug, err := r.inventory.GetDrug(ctx, *req.DrugOrder.DrugID)
+		if err != nil || !drug.IsActive {
 			return models.Order{}, fmt.Errorf("orders: create order: %w", ErrDrugNotFound)
+		}
+		if item, ok, err := r.inventory.GetInventoryItemByDrugID(ctx, *req.DrugOrder.DrugID); err == nil && ok {
+			availableStock = &item.CurrentQuantity
 		}
 	}
 
@@ -66,6 +79,7 @@ func (r *Repo) CreateOrder(ctx context.Context, claims auth.Claims, req models.C
 		Instructions:         req.Instructions,
 		OrderReasonConceptID: req.OrderReasonConceptID,
 		ScheduledDate:        req.ScheduledDate,
+		StationID:            req.StationID,
 	}
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -98,5 +112,6 @@ func (r *Repo) CreateOrder(ctx context.Context, claims auth.Claims, req models.C
 	if err != nil {
 		return models.Order{}, fmt.Errorf("orders: create order: %w", err)
 	}
+	order.AvailableStockAtOrder = availableStock
 	return order, nil
 }

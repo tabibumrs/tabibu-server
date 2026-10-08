@@ -120,6 +120,9 @@ var (
 	CodeReasonRequired                 = newCode("reason_required", http.StatusBadRequest, "reason is required")
 	CodeBatchNumberAndQuantityRequired = newCode("batch_number_and_quantity_required", http.StatusBadRequest, "batch_number and a positive quantity are required")
 	CodeExpiryDateRequiredForDrug      = newCode("expiry_date_required_for_drug", http.StatusBadRequest, "expiry_date is required for drug-category items")
+	CodeGenericNameRequired            = newCode("generic_name_required", http.StatusBadRequest, "concept_id and generic_name are required")
+	CodeOrderableCodeRequired          = newCode("orderable_code_required", http.StatusBadRequest, "concept_id, department_id, code, and price are required")
+	CodeDrugOrDrugIDRequired           = newCode("drug_or_drug_id_required", http.StatusBadRequest, "a drug-category item needs either drug_id or drug")
 )
 
 // 401 Unauthorized
@@ -176,6 +179,7 @@ var (
 	CodeDrugNotFound              = newCode("drug_not_found", http.StatusNotFound, "drug not found")
 	CodeBillNotFound              = newCode("bill_not_found", http.StatusNotFound, "bill not found")
 	CodeInventoryItemNotFound     = newCode("inventory_item_not_found", http.StatusNotFound, "inventory item not found")
+	CodeInstallationNotFound      = newCode("installation_not_found", http.StatusNotFound, "installation record not found — run `tabibu db bootstrap`")
 )
 
 // 409 Conflict
@@ -193,6 +197,7 @@ var (
 	CodeOverpayment               = newCode("overpayment", http.StatusConflict, "amount exceeds the bill's outstanding balance")
 	CodeInsufficientStock         = newCode("insufficient_stock", http.StatusConflict, "insufficient stock for this quantity")
 	CodeDuplicateItemCode         = newCode("duplicate_item_code", http.StatusConflict, "item_code is already in use")
+	CodeDuplicateOrderableCode    = newCode("duplicate_orderable_code", http.StatusConflict, "code is already in use")
 )
 
 // 423 Locked

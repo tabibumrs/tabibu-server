@@ -163,6 +163,10 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	deptGroup := v1.Group("/admin", m.auth.Middleware)
 	deptGroup.Get("/departments", h.ListDepartments)
 	deptGroup.Get("/departments/:id", h.GetDepartment)
+	deptGroup.Get("/installation", h.GetInstallation)
+
+	manageInstallation := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ManageInstallation))
+	manageInstallation.Put("/installation", h.UpdateInstallation)
 
 	viewUsers := v1.Group("/admin", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.ViewUsers))
 	viewUsers.Get("/users", h.ListUsers)
@@ -248,6 +252,9 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Post("/departments", h.CreateDepartment)
 	g.Put("/departments/:id", h.UpdateDepartment)
 	g.Delete("/departments/:id", h.RetireDepartment)
+
+	g.Get("/installation", h.GetInstallation)
+	g.Put("/installation", h.UpdateInstallation)
 
 	v1api.Get("/enums", h.ListEnums)
 }

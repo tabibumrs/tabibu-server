@@ -31,6 +31,12 @@ type Repository interface {
 
 	CreateNextOfKin(ctx context.Context, claims auth.Claims, personID string, req models.NextOfKinRequest) (models.NextOfKinResult, error)
 	UpdateRelationship(ctx context.Context, id int64, req models.UpdateRelationshipRequest) (models.Relationship, error)
+	// ListRelationships lists relationships involving personID. direction
+	// "as_subject" returns this person's own next-of-kin (person_a =
+	// personID); "as_kin" returns relationships where this person is listed
+	// as someone else's kin (person_b = personID). Either way the "other"
+	// person's summary fields are joined in.
+	ListRelationships(ctx context.Context, personID string, direction string, p listquery.Params) (listquery.Page[models.RelationshipWithPerson], error)
 
 	CreatePersonAttribute(ctx context.Context, personID, attributeTypeName, value string) (models.PersonAttribute, error)
 	ListPersonAttributes(ctx context.Context, personID string, p listquery.Params) (listquery.Page[models.PersonAttribute], error)

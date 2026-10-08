@@ -11,7 +11,6 @@ import (
 	"github.com/tabibumrs/tabibu-server/modules/inventory/messaging"
 	"github.com/tabibumrs/tabibu-server/modules/inventory/privileges"
 	"github.com/tabibumrs/tabibu-server/modules/inventory/repo"
-	"github.com/tabibumrs/tabibu-server/modules/orders"
 	"github.com/tabibumrs/tabibu-server/pkg/broker"
 
 	_ "github.com/tabibumrs/tabibu-server/modules/inventory/privileges"
@@ -19,9 +18,11 @@ import (
 
 type Service = repo.Repository
 
-type Deps struct {
-	Orders orders.Service
-}
+// Deps is empty — inventory has no cross-module Service dependencies
+// (it used to depend on orders.Service; see create_dispense.go's own doc
+// comment for why that's no longer needed). orders depends on
+// inventory.Service now, not the reverse.
+type Deps struct{}
 
 type Module struct {
 	repo.Repository
@@ -32,7 +33,7 @@ type Module struct {
 var _ Service = (*Module)(nil)
 
 func New(deps module.Deps, d Deps) *Module {
-	r := repo.New(deps.DB, d.Orders)
+	r := repo.New(deps.DB)
 	return &Module{
 		Repository: r,
 		auth:       deps.Auth,
@@ -52,10 +53,36 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	write.Post("/items/:id/batches", h.CreateBatch)
 	write.Post("/items/:id/adjustments", h.AdjustStock)
 	write.Post("/dispenses", h.CreateDispense)
+	write.Post("/drugs", h.CreateDrug)
+	write.Post("/orderables", h.CreateOrderable)
 
 	read := v1.Group("/inventory", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
-	read.Get("/items", h.ListInventoryItems)
+	read.Get("/items", h.ListInventoryItems) // ?query=/?department_id=/?category=/?drug_id= — see ListInventoryItemsFilters
 	read.Get("/items/:id", h.GetInventoryItem)
+	read.Get("/drugs", h.ListDrugs)
+	read.Get("/drugs/:id", h.GetDrug)
+	read.Get("/orderables", h.ListOrderables)
+	read.Get("/orderables/:id", h.GetOrderable)
+}
+
+// RegisterAPIRoutes implements module.APIModule — exposes the same handlers
+// under /v1/api/inventory for the CLI (API-key auth instead of JWT, no
+// privilege-group split: the API key itself is the authorization boundary).
+func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
+	h := handlers.New(m.Repository, m.messaging)
+	g := v1api.Group("/inventory")
+	g.Post("/items", h.CreateInventoryItem)
+	g.Post("/items/:id/batches", h.CreateBatch)
+	g.Post("/items/:id/adjustments", h.AdjustStock)
+	g.Post("/dispenses", h.CreateDispense)
+	g.Post("/drugs", h.CreateDrug)
+	g.Post("/orderables", h.CreateOrderable)
+	g.Get("/items", h.ListInventoryItems)
+	g.Get("/items/:id", h.GetInventoryItem)
+	g.Get("/drugs", h.ListDrugs)
+	g.Get("/drugs/:id", h.GetDrug)
+	g.Get("/orderables", h.ListOrderables)
+	g.Get("/orderables/:id", h.GetOrderable)
 }
 
 // RegisterSubscriptions implements module.SubscribingModule — this is a

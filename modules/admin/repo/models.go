@@ -24,6 +24,10 @@ type ListUsersFilters struct {
 	Query          string
 	RoleID         int
 	IncludeRetired bool
+	// PersonID narrows to the user (if any) linked to a specific person —
+	// e.g. "is this person also a user account", from persons/[id]'s own
+	// detail screen.
+	PersonID string
 }
 
 var ListUsersSortOptions = []listquery.SortOption{
@@ -35,6 +39,7 @@ var ListUsersFilterOptions = []listquery.FilterOption{
 	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by name, username, or email"},
 	{Field: "role", Type: listquery.FieldTypeInt, Label: "Filter by role id"},
 	{Field: "include_retired", Type: listquery.FieldTypeBool, Label: "Include retired users"},
+	{Field: "person_id", Type: listquery.FieldTypeUUID, Label: "Filter by linked person id"},
 }
 
 // CreateUserWithPersonRequest holds all fields needed to create a person

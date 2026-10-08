@@ -30,12 +30,57 @@ func (h *Handler) CreateInventoryItem(c *pine.Ctx) error {
 	claims, _ := middlewares.CurrentUser(c)
 	item, err := h.repo.CreateInventoryItem(c.Context(), claims, *req)
 	if err != nil {
-		if errors.Is(err, repo.ErrDuplicateItemCode) {
+		switch {
+		case errors.Is(err, repo.ErrDuplicateItemCode):
 			return h.Error(c, apierr.CodeDuplicateItemCode)
+		case errors.Is(err, repo.ErrDrugOrDrugIDRequired):
+			return h.Error(c, apierr.CodeDrugOrDrugIDRequired)
+		default:
+			return h.Error(c, apierr.CodeInternal, err)
 		}
-		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.Status(http.StatusCreated).JSON(item)
+}
+
+func (h *Handler) CreateDrug(c *pine.Ctx) error {
+	req := new(models.CreateDrugRequest)
+	if err := c.BindJSON(req); err != nil {
+		return h.Error(c, apierr.CodeInvalidRequestBody)
+	}
+	if req.ConceptID == 0 || req.GenericName == "" {
+		return h.Error(c, apierr.CodeGenericNameRequired)
+	}
+
+	claims, _ := middlewares.CurrentUser(c)
+	drug, err := h.repo.CreateDrug(c.Context(), claims, *req)
+	if err != nil {
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+	return c.Status(http.StatusCreated).JSON(drug)
+}
+
+func (h *Handler) CreateOrderable(c *pine.Ctx) error {
+	req := new(models.CreateOrderableRequest)
+	if err := c.BindJSON(req); err != nil {
+		return h.Error(c, apierr.CodeInvalidRequestBody)
+	}
+	if req.ConceptID == 0 || req.DepartmentID == 0 || req.Code == "" || req.Price == 0 {
+		return h.Error(c, apierr.CodeOrderableCodeRequired)
+	}
+
+	claims, _ := middlewares.CurrentUser(c)
+	orderable, err := h.repo.CreateOrderable(c.Context(), claims, *req)
+	if err != nil {
+		switch {
+		case errors.Is(err, repo.ErrInventoryItemNotFound):
+			return h.Error(c, apierr.CodeInventoryItemNotFound)
+		case errors.Is(err, repo.ErrDuplicateOrderableCode):
+			return h.Error(c, apierr.CodeDuplicateOrderableCode)
+		default:
+			return h.Error(c, apierr.CodeInternal, err)
+		}
+	}
+	return c.Status(http.StatusCreated).JSON(orderable)
 }
 
 func (h *Handler) CreateBatch(c *pine.Ctx) error {

@@ -11,6 +11,7 @@ const (
 	ManageResourceAccess = "admin:resources:manage"
 	ViewLogs             = "admin:logs:view"
 	ViewAuditLogs        = "admin:audit:view"
+	ManageInstallation   = "admin:installation:manage"
 )
 
 func init() {
@@ -23,5 +24,6 @@ func init() {
 		pkg.Info{Privilege: ManageResourceAccess, Description: "Restrict records and manage per-record access grants", Module: "admin"},
 		pkg.Info{Privilege: ViewLogs, Description: "Stream the server's own log files over WebSocket", Module: "admin"},
 		pkg.Info{Privilege: ViewAuditLogs, Description: "Receive realtime audit-log broadcasts", Module: "admin"},
+		pkg.Info{Privilege: ManageInstallation, Description: "Edit facility identity details (name, location, currency, country)", Module: "admin"},
 	)
 }

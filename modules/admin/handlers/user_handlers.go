@@ -147,6 +147,7 @@ func (h *Handler) ListUsers(c *pine.Ctx) error {
 		Query:          c.Query("query"),
 		RoleID:         roleID,
 		IncludeRetired: c.Query("include_retired") == "true",
+		PersonID:       c.Query("person_id"),
 	}
 	page, err := h.repo.ListUsers(c.Context(), filters, p)
 	if err != nil {

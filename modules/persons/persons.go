@@ -54,6 +54,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	readGroup.Get("/:id", h.Get)
 	readGroup.Get("/:id/address", h.ListAddresses)
 	readGroup.Get("/:id/attributes", h.ListAttributes)
+	readGroup.Get("/:id/relationships", h.ListRelationships)
 
 	writeGroup := v1.Group("/persons", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
 	writeGroup.Post("/", h.Create)
@@ -86,6 +87,7 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	g.Get("/:id", h.Get)
 	g.Get("/:id/address", h.ListAddresses)
 	g.Get("/:id/attributes", h.ListAttributes)
+	g.Get("/:id/relationships", h.ListRelationships)
 	g.Post("/", h.Create)
 	g.Post("/attribute-types", h.CreateAttributeType)
 	g.Put("/attribute-types/:id", h.UpdateAttributeType)

@@ -21,6 +21,12 @@ import (
 // This runs synchronously (not through the async decrement pipeline) —
 // receiving/creating stock is a single deliberate staff action, not a
 // concurrent multi-instance race the way order-driven dispensing can be.
+//
+// When Category == "drug" and DrugID is nil, req.Drug is required and its
+// drugs row is inserted first, in the same transaction, using its generated
+// id as this item's DrugID — the one-swoop path for the common case (a new
+// drug and its initial stock created together). Passing DrugID instead
+// (linking an existing drug) is unchanged.
 func (r *Repo) CreateInventoryItem(ctx context.Context, claims auth.Claims, req models.CreateInventoryItemRequest) (models.InventoryItem, error) {
 	var count int64
 	if err := r.db.WithContext(ctx).Model(&models.InventoryItem{}).Where("item_code = ?", req.ItemCode).Count(&count).Error; err != nil {
@@ -28,6 +34,9 @@ func (r *Repo) CreateInventoryItem(ctx context.Context, claims auth.Claims, req 
 	}
 	if count > 0 {
 		return models.InventoryItem{}, fmt.Errorf("inventory: create inventory item: %w", ErrDuplicateItemCode)
+	}
+	if req.Category == "drug" && req.DrugID == nil && req.Drug == nil {
+		return models.InventoryItem{}, fmt.Errorf("inventory: create inventory item: %w", ErrDrugOrDrugIDRequired)
 	}
 
 	item := models.InventoryItem{
@@ -45,6 +54,13 @@ func (r *Repo) CreateInventoryItem(ctx context.Context, claims auth.Claims, req 
 	}
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if req.Category == "drug" && req.DrugID == nil && req.Drug != nil {
+			drug, err := insertDrug(tx, *req.Drug)
+			if err != nil {
+				return err
+			}
+			item.DrugID = &drug.ID
+		}
 		if err := tx.Create(&item).Error; err != nil {
 			return err
 		}

@@ -253,3 +253,20 @@ type UpdateRelationshipRequest struct {
 	IsEmergencyContact *bool
 	RelationshipTypeID *int
 }
+
+// RelationshipWithPerson is a cross-table projection: a Relationship joined
+// with the *other* person's summary fields — whichever of person_a/person_b
+// isn't the one the caller asked about (see repo.ListRelationships'
+// "direction" argument). Mirrors modules/admin/repo.UserWithPerson's own
+// embed-plus-joined-columns shape.
+type RelationshipWithPerson struct {
+	Relationship
+	OtherPersonID   string  `json:"other_person_id" gorm:"column:other_person_id"`
+	OtherGivenName  string  `json:"other_given_name,omitempty" gorm:"column:other_given_name"`
+	OtherFamilyName string  `json:"other_family_name,omitempty" gorm:"column:other_family_name"`
+	OtherPhotoURL   *string `json:"other_photo_url,omitempty" gorm:"column:other_photo_url"`
+}
+
+var RelationshipsSortOptions = []listquery.SortOption{
+	{Field: "id", Type: listquery.FieldTypeInt, Label: "Creation order"},
+}

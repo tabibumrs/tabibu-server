@@ -186,6 +186,9 @@ func (r *Repo) listUsersQuery(filters ListUsersFilters) *gorm.DB {
 	if filters.RoleID != 0 {
 		q = q.Where("users.role_id = ?", filters.RoleID)
 	}
+	if filters.PersonID != "" {
+		q = q.Where("users.person_id = ?", filters.PersonID)
+	}
 	return q
 }
 

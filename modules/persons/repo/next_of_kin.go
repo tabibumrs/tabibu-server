@@ -8,6 +8,7 @@ import (
 	"github.com/tabibumrs/tabibu-server/modules/persons/models"
 	"github.com/tabibumrs/tabibu-server/pkg/auth"
 	"github.com/tabibumrs/tabibu-server/pkg/enums"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 	"gorm.io/gorm"
 )
 
@@ -133,4 +134,45 @@ func (r *Repo) UpdateRelationship(ctx context.Context, id int64, req models.Upda
 		return models.Relationship{}, fmt.Errorf("persons: update relationship: refetch: %w", err)
 	}
 	return existing, nil
+}
+
+// listRelationshipsQuery joins in whichever side of the relationship isn't
+// personID as "other" — direction picks which column personID is matched
+// against, never interpolated into SQL itself (only used to pick between two
+// fixed literal query shapes).
+func (r *Repo) listRelationshipsQuery(personID string, direction string) *gorm.DB {
+	base := r.db.Table("relationships").
+		Select(`relationships.*,
+			other.id AS other_person_id,
+			other.given_name AS other_given_name,
+			other.family_name AS other_family_name,
+			other.photo_url AS other_photo_url`).
+		Where("relationships.voided = false")
+
+	if direction == "as_kin" {
+		return base.
+			Joins("JOIN persons other ON other.id = relationships.person_a").
+			Where("relationships.person_b = ?", personID)
+	}
+	return base.
+		Joins("JOIN persons other ON other.id = relationships.person_b").
+		Where("relationships.person_a = ?", personID)
+}
+
+// ListRelationships — see repo.Repository's own doc comment on `direction`.
+func (r *Repo) ListRelationships(ctx context.Context, personID string, direction string, p listquery.Params) (listquery.Page[models.RelationshipWithPerson], error) {
+	var total int64
+	if err := r.listRelationshipsQuery(personID, direction).WithContext(ctx).Count(&total).Error; err != nil {
+		return listquery.Page[models.RelationshipWithPerson]{}, fmt.Errorf("persons: list relationships: count: %w", err)
+	}
+
+	var rows []models.RelationshipWithPerson
+	err := r.listRelationshipsQuery(personID, direction).WithContext(ctx).
+		Order("relationships.id " + string(p.Order)).
+		Limit(p.Limit()).Offset(p.Offset()).
+		Find(&rows).Error
+	if err != nil {
+		return listquery.Page[models.RelationshipWithPerson]{}, fmt.Errorf("persons: list relationships: %w", err)
+	}
+	return listquery.NewPage(rows, total, p, models.RelationshipsSortOptions, nil), nil
 }

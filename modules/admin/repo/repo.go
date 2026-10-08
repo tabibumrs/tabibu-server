@@ -50,6 +50,9 @@ type Repository interface {
 	UpdateDepartment(ctx context.Context, id int64, req UpdateDepartmentRequest) (models.Department, error)
 	RetireDepartment(ctx context.Context, id int64) error
 
+	GetInstallation(ctx context.Context) (models.Installation, error)
+	UpdateInstallation(ctx context.Context, req UpdateInstallationRequest) (models.Installation, error)
+
 	IsResourceRestricted(ctx context.Context, table, id string) (bool, error)
 	HasResourceGrant(ctx context.Context, table, id, userID string) (bool, error)
 	RestrictResource(ctx context.Context, table, id, restrictedBy string) error

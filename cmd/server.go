@@ -186,11 +186,15 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	patientsModule := patients.New(deps, patients.Deps{Persons: personsModule.Service()})
 	visitsModule := visits.New(deps, visits.Deps{Patients: patientsModule.Service(), Concepts: conceptsModule.Service()})
 	clinicalModule := clinical.New(deps, clinical.Deps{Concepts: conceptsModule.Service(), Visits: visitsModule.Service()})
-	// orders → {inventory, billing}: inventory/billing's repo.Repository
-	// method signatures depend on orders.Service, so orders must be
-	// constructed first; inventory and billing don't depend on each other.
-	ordersModule := orders.New(deps, orders.Deps{Patients: patientsModule.Service(), Visits: visitsModule.Service(), Concepts: conceptsModule.Service()})
-	inventoryModule := inventory.New(deps, inventory.Deps{Orders: ordersModule.Service()})
+	// inventory → orders → billing: inventory owns the full catalog (drugs,
+	// orderables) and stock, with no cross-module dependencies of its own,
+	// so it's constructed first. orders' repo.Repository method signatures
+	// depend on inventory.Service (catalog lookups + informational stock
+	// checks at order creation), so orders is constructed next. billing
+	// depends on orders.Service only; inventory and billing don't depend on
+	// each other.
+	inventoryModule := inventory.New(deps, inventory.Deps{})
+	ordersModule := orders.New(deps, orders.Deps{Patients: patientsModule.Service(), Visits: visitsModule.Service(), Concepts: conceptsModule.Service(), Inventory: inventoryModule.Service()})
 	billingModule := billing.New(deps, billing.Deps{Orders: ordersModule.Service(), Visits: visitsModule.Service()})
 
 	extRuntime := pkgextension.New(pkgextension.Deps{

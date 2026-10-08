@@ -73,6 +73,29 @@ type Params struct {
 func (p Params) Limit() int  { return p.PerPage }
 func (p Params) Offset() int { return (p.Page - 1) * p.PerPage }
 
+// OrderClause resolves p.Sort through columns (a repo's own whitelist
+// mapping ?sort= values to real SQL column names) and returns a ready
+// "<column> <asc|desc>" fragment for GORM's Order(...). Falls back to
+// fallbackColumn/OrderDesc when p.Sort misses columns or p.Order is unset —
+// which otherwise never happens for a Params built via ParseParams, but
+// does for one built by hand (e.g. a repo method calling another module's
+// List* directly, bypassing the HTTP layer entirely). Without this,
+// `columns[p.Sort] + " " + string(p.Order)` evaluates to a bare space when
+// both are empty, which GORM's Order(string) treats as a non-empty raw
+// column and writes verbatim — producing "ORDER BY  LIMIT ..." with no
+// column name, which Postgres rejects as a syntax error at "LIMIT".
+func (p Params) OrderClause(columns map[string]string, fallbackColumn string) string {
+	col, ok := columns[p.Sort]
+	if !ok || col == "" {
+		col = fallbackColumn
+	}
+	order := p.Order
+	if !order.valid() {
+		order = OrderDesc
+	}
+	return col + " " + string(order)
+}
+
 // ParseParams reads page/per_page/sort/order from the request's query
 // string; sortable is the caller's whitelist of valid ?sort= values. Repo
 // code must still map Sort to a SQL column via lookup, never format it

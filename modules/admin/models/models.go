@@ -9,16 +9,22 @@ import (
 // DB table with no transformation needed (§13 of design.md).
 
 type Installation struct {
-	ID            int             `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	SchemaVersion string          `json:"schema_version" gorm:"column:schema_version"`
-	AppVersion    string          `json:"app_version" gorm:"column:app_version"`
-	FacilityName  *string         `json:"facility_name,omitempty" gorm:"column:facility_name"`
-	KmhflCode     *string         `json:"kmhfl_code,omitempty" gorm:"column:kmhfl_code"`
-	County        *string         `json:"county,omitempty" gorm:"column:county"`
-	SubCounty     *string         `json:"sub_county,omitempty" gorm:"column:sub_county"`
-	InstalledAt   time.Time       `json:"installed_at" gorm:"column:installed_at;autoCreateTime"`
-	InstalledBy   string          `json:"installed_by" gorm:"column:installed_by"`
-	Extra         json.RawMessage `json:"extra" gorm:"column:extra;serializer:json"`
+	ID            int     `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
+	SchemaVersion string  `json:"schema_version" gorm:"column:schema_version"`
+	AppVersion    string  `json:"app_version" gorm:"column:app_version"`
+	FacilityName  *string `json:"facility_name,omitempty" gorm:"column:facility_name"`
+	KmhflCode     *string `json:"kmhfl_code,omitempty" gorm:"column:kmhfl_code"`
+	County        *string `json:"county,omitempty" gorm:"column:county"`
+	SubCounty     *string `json:"sub_county,omitempty" gorm:"column:sub_county"`
+	// Country is free text (not ISO 3166 validated) — same latitude as
+	// County/SubCounty. CurrencyCode is an ISO 4217 code (e.g. "KES",
+	// "USD") — the frontend's Price component (Intl.NumberFormat) takes it
+	// directly, with no separate symbol/decimal-places field needed.
+	Country      *string         `json:"country,omitempty" gorm:"column:country"`
+	CurrencyCode *string         `json:"currency_code,omitempty" gorm:"column:currency_code"`
+	InstalledAt  time.Time       `json:"installed_at" gorm:"column:installed_at;autoCreateTime"`
+	InstalledBy  string          `json:"installed_by" gorm:"column:installed_by"`
+	Extra        json.RawMessage `json:"extra" gorm:"column:extra;serializer:json"`
 }
 
 func (Installation) TableName() string { return "installations" }

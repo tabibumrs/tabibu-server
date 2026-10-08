@@ -39,11 +39,23 @@ type Order struct {
 	VoidedBy              *string              `json:"voided_by,omitempty" gorm:"column:voided_by;type:uuid"`
 	DateVoided            *time.Time           `json:"date_voided,omitempty" gorm:"column:date_voided"`
 	VoidReason            *string              `json:"void_reason,omitempty" gorm:"column:void_reason"`
+	// StationID optionally narrows DepartmentID to one of its stations —
+	// unvalidated passthrough, same convention as visits.Encounter.StationID;
+	// no station-based routing logic reads this yet (see design notes).
+	StationID *int64 `json:"station_id,omitempty" gorm:"column:station_id"`
 
 	// DrugOrder is populated by GetOrder when this order has a matching
 	// drug_orders row (never by ListOrders — keeps list queries lean).
 	// gorm:"-" — not a real column, filled in manually after the base fetch.
 	DrugOrder *DrugOrder `json:"drug_order,omitempty" gorm:"-"`
+
+	// AvailableStockAtOrder is the linked inventory item's current_quantity
+	// at the moment this order was created (via the orderable's
+	// inventory_item_id, or the drug's linked inventory item) — purely
+	// informational, set once in CreateOrder, never persisted (gorm:"-").
+	// Order creation is never blocked by low/zero stock; this lets the
+	// frontend decide whether to warn the clinician.
+	AvailableStockAtOrder *float64 `json:"available_stock_at_order,omitempty" gorm:"-"`
 }
 
 func (Order) TableName() string { return "orders" }
@@ -84,59 +96,10 @@ type OrderAttribute struct {
 
 func (OrderAttribute) TableName() string { return "order_attributes" }
 
-type Orderable struct {
-	ID           int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	ConceptID    int        `json:"concept_id" gorm:"column:concept_id"`
-	DepartmentID int64      `json:"department_id" gorm:"column:department_id"`
-	Code         string     `json:"code" gorm:"column:code"`
-	Price        float64    `json:"price" gorm:"column:price"`
-	Quantity     float64    `json:"quantity" gorm:"column:quantity"`
-	IsPanel      bool       `json:"is_panel" gorm:"column:is_panel"`
-	IsActive     bool       `json:"is_active" gorm:"column:is_active"`
-	CreatedAt    time.Time  `json:"created_at" gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt    *time.Time `json:"updated_at,omitempty" gorm:"column:updated_at;autoUpdateTime"`
-	Retired      bool       `json:"retired" gorm:"column:retired"`
-}
-
-func (Orderable) TableName() string { return "orderables" }
-
-type OrderableAttributeType struct {
-	ID             int                `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	Name           string             `json:"name" gorm:"column:name"`
-	Description    *string            `json:"description,omitempty" gorm:"column:description"`
-	DepartmentID   *int64             `json:"department_id,omitempty" gorm:"column:department_id"`
-	ConceptClassID *int               `json:"concept_class_id,omitempty" gorm:"column:concept_class_id"`
-	Datatype       enums.AttrDatatype `json:"datatype" gorm:"column:datatype"`
-	ConceptID      *int               `json:"concept_id,omitempty" gorm:"column:concept_id"`
-	Required       bool               `json:"required" gorm:"column:required"`
-	SortWeight     int                `json:"sort_weight" gorm:"column:sort_weight"`
-	Retired        bool               `json:"retired" gorm:"column:retired"`
-}
-
-func (OrderableAttributeType) TableName() string { return "orderable_attribute_types" }
-
-type OrderableAttribute struct {
-	ID              int64  `json:"id" gorm:"primaryKey;column:id;autoIncrement"`
-	OrderableID     int64  `json:"orderable_id" gorm:"column:orderable_id"`
-	AttributeTypeID int    `json:"attribute_type_id" gorm:"column:attribute_type_id"`
-	ValueReference  string `json:"value_reference" gorm:"column:value_reference"`
-}
-
-func (OrderableAttribute) TableName() string { return "orderable_attributes" }
-
-type Drug struct {
-	ID               string  `json:"id" gorm:"primaryKey;column:id;type:uuid"`
-	ConceptID        int     `json:"concept_id" gorm:"column:concept_id"`
-	GenericName      string  `json:"generic_name" gorm:"column:generic_name"`
-	Strength         *string `json:"strength,omitempty" gorm:"column:strength"`
-	DosageForm       *string `json:"dosage_form,omitempty" gorm:"column:dosage_form"`
-	TherapeuticClass *string `json:"therapeutic_class,omitempty" gorm:"column:therapeutic_class"`
-	ScheduleClass    *string `json:"schedule_class,omitempty" gorm:"column:schedule_class"`
-	IsControlled     bool    `json:"is_controlled" gorm:"column:is_controlled"`
-	IsActive         bool    `json:"is_active" gorm:"column:is_active"`
-}
-
-func (Drug) TableName() string { return "drugs" }
+// Orderable, Drug (and their attribute-type tables) moved to
+// modules/inventory/models — orders now references them only by id
+// (Order.OrderableID, DrugOrder.DrugID) and depends on inventory.Service
+// for catalog lookups. See inventory module's own models.go.
 
 type DrugOrder struct {
 	ID                 int64    `json:"id" gorm:"primaryKey;column:id"`
@@ -177,6 +140,7 @@ type ListOrdersFilters struct {
 	PatientID     string
 	EncounterID   int64
 	DepartmentID  int64
+	StationID     int64
 	Status        enums.OrderStatus
 	PaymentStatus enums.PaymentStatus
 	HasDrugOrder  *bool
@@ -187,6 +151,7 @@ var ListOrdersFilterOptions = []listquery.FilterOption{
 	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Filter by patient id"},
 	{Field: "encounter_id", Type: listquery.FieldTypeInt, Label: "Filter by encounter id"},
 	{Field: "department_id", Type: listquery.FieldTypeInt, Label: "Filter by department id"},
+	{Field: "station_id", Type: listquery.FieldTypeInt, Label: "Filter by station id"},
 	{Field: "status", Type: listquery.FieldTypeEnum, EnumName: "order_status", Label: "Filter by order status"},
 	{Field: "payment_status", Type: listquery.FieldTypeEnum, EnumName: "payment_status", Label: "Filter by payment status"},
 	{Field: "has_drug_order", Type: listquery.FieldTypeBool, Label: "Filter to drug orders only (or exclude them)"},
@@ -227,6 +192,7 @@ type CreateOrderRequest struct {
 	Instructions         *string                 `json:"instructions,omitempty"`
 	OrderReasonConceptID *int                    `json:"order_reason_concept_id,omitempty"`
 	ScheduledDate        *time.Time              `json:"scheduled_date,omitempty"`
+	StationID            *int64                  `json:"station_id,omitempty"`
 	DrugOrder            *CreateDrugOrderRequest `json:"drug_order,omitempty"`
 }
 
@@ -238,32 +204,5 @@ type UpdateOrderRequest struct {
 	DateFulfilled *time.Time         `json:"date_fulfilled,omitempty"`
 }
 
-var ListOrderablesFilterOptions = []listquery.FilterOption{
-	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by code"},
-	{Field: "department_id", Type: listquery.FieldTypeInt, Label: "Filter by department id"},
-	{Field: "is_active", Type: listquery.FieldTypeBool, Label: "Filter by active status"},
-}
-
-type ListOrderablesFilters struct {
-	Query        string
-	DepartmentID int64
-	IsActive     *bool
-}
-
-var OrderableSortOptions = []listquery.SortOption{
-	{Field: "code", Type: listquery.FieldTypeString, Label: "Code"},
-}
-
-var ListDrugsFilterOptions = []listquery.FilterOption{
-	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by generic name"},
-	{Field: "is_active", Type: listquery.FieldTypeBool, Label: "Filter by active status"},
-}
-
-type ListDrugsFilters struct {
-	Query    string
-	IsActive *bool
-}
-
-var DrugSortOptions = []listquery.SortOption{
-	{Field: "generic_name", Type: listquery.FieldTypeString, Label: "Generic name"},
-}
+// ListOrderablesFilters/ListDrugsFilters (and their sort/filter-option
+// siblings) moved to modules/inventory/models alongside Orderable/Drug.

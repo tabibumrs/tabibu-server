@@ -34,6 +34,9 @@ func (r *Repo) ListOrders(ctx context.Context, filters models.ListOrdersFilters,
 	if filters.DepartmentID != 0 {
 		q = q.Where("department_id = ?", filters.DepartmentID)
 	}
+	if filters.StationID != 0 {
+		q = q.Where("station_id = ?", filters.StationID)
+	}
 	if filters.Status != "" {
 		q = q.Where("status = ?", filters.Status)
 	}
@@ -53,10 +56,9 @@ func (r *Repo) ListOrders(ctx context.Context, filters models.ListOrdersFilters,
 		return listquery.Page[models.Order]{}, fmt.Errorf("orders: list orders: count: %w", err)
 	}
 
-	sortColumn := orderSortColumns[p.Sort]
 	var orders []models.Order
 	err := q.Session(&gorm.Session{}).
-		Order(sortColumn + " " + string(p.Order)).
+		Order(p.OrderClause(orderSortColumns, "date_activated")).
 		Limit(p.Limit()).Offset(p.Offset()).
 		Find(&orders).Error
 	if err != nil {

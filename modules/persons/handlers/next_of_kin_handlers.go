@@ -79,3 +79,26 @@ func (h *Handler) UpdateNextOfKin(c *pine.Ctx) error {
 	}
 	return c.JSON(listquery.NewData(rel))
 }
+
+// ListRelationships handles GET /persons/:id/relationships?direction=as_subject|as_kin.
+// Any value other than "as_kin" (including omitted) is treated as
+// "as_subject" — the person's own next-of-kin.
+func (h *Handler) ListRelationships(c *pine.Ctx) error {
+	id := c.Params("id")
+	if id == "" {
+		return h.Error(c, apierr.CodeIDRequired)
+	}
+	if _, err := h.repo.GetPerson(c.Context(), id); err != nil {
+		return h.Error(c, apierr.CodePersonNotFound)
+	}
+	p, err := listquery.ParseParams(c, []string{"id"}, "id", listquery.OrderAsc)
+	if err != nil {
+		return err
+	}
+	direction := c.Query("direction")
+	page, err := h.repo.ListRelationships(c.Context(), id, direction, p)
+	if err != nil {
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+	return c.JSON(page)
+}

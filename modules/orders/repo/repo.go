@@ -6,6 +6,7 @@ import (
 
 	"github.com/tabibumrs/tabibu-server/db"
 	"github.com/tabibumrs/tabibu-server/modules/concepts"
+	"github.com/tabibumrs/tabibu-server/modules/inventory"
 	"github.com/tabibumrs/tabibu-server/modules/orders/models"
 	"github.com/tabibumrs/tabibu-server/modules/patients"
 	"github.com/tabibumrs/tabibu-server/modules/visits"
@@ -23,15 +24,6 @@ type Repository interface {
 	ListOrders(ctx context.Context, filters models.ListOrdersFilters, p listquery.Params) (listquery.Page[models.Order], error)
 	UpdateOrder(ctx context.Context, id int64, req models.UpdateOrderRequest) (models.Order, error)
 	VoidOrder(ctx context.Context, id int64, voidedBy, reason string) error
-
-	ListOrderables(ctx context.Context, filters models.ListOrderablesFilters, p listquery.Params) (listquery.Page[models.Orderable], error)
-	GetOrderable(ctx context.Context, id int64) (models.Orderable, error)
-
-	// ListDrugs/GetDrug back both this module's own create-order drug
-	// async-select and a future pharmacy department screen's own drug
-	// search — the same lookup, built once.
-	ListDrugs(ctx context.Context, filters models.ListDrugsFilters, p listquery.Params) (listquery.Page[models.Drug], error)
-	GetDrug(ctx context.Context, id string) (models.Drug, error)
 }
 
 // ErrPatientNotFound is returned by CreateOrder when req.PatientID doesn't
@@ -43,8 +35,10 @@ var ErrPatientNotFound = errors.New("orders: patient not found")
 var ErrEncounterNotFound = errors.New("orders: encounter not found")
 
 // ErrOrderableNotFound is returned by CreateOrder when req.OrderableID is
-// set but doesn't resolve, and by GetOrderable when the target row doesn't
-// exist or is retired.
+// set but doesn't resolve via inventory.Service (translated from
+// inventory's own lookup failure — kept as orders' own sentinel, not
+// re-exported from inventory, so orders' error vocabulary stays
+// self-contained per design.md §1).
 var ErrOrderableNotFound = errors.New("orders: orderable not found")
 
 // ErrOrderNotFound is returned by GetOrder/UpdateOrder when the target row
@@ -53,19 +47,20 @@ var ErrOrderableNotFound = errors.New("orders: orderable not found")
 var ErrOrderNotFound = errors.New("orders: order not found")
 
 // ErrDrugNotFound is returned by CreateOrder when req.DrugOrder.DrugID is
-// set but doesn't resolve to an active drugs row, and by GetDrug when the
-// target row doesn't exist.
+// set but doesn't resolve to an active drug via inventory.Service
+// (translated the same way as ErrOrderableNotFound above).
 var ErrDrugNotFound = errors.New("orders: drug not found")
 
 var _ Repository = (*Repo)(nil)
 
 type Repo struct {
-	db       *gorm.DB
-	patients patients.Service
-	visits   visits.Service
-	concepts concepts.Service
+	db        *gorm.DB
+	patients  patients.Service
+	visits    visits.Service
+	concepts  concepts.Service
+	inventory inventory.Service
 }
 
-func New(d *db.DB, patientsService patients.Service, visitsService visits.Service, conceptsService concepts.Service) *Repo {
-	return &Repo{db: d.ORM, patients: patientsService, visits: visitsService, concepts: conceptsService}
+func New(d *db.DB, patientsService patients.Service, visitsService visits.Service, conceptsService concepts.Service, inventoryService inventory.Service) *Repo {
+	return &Repo{db: d.ORM, patients: patientsService, visits: visitsService, concepts: conceptsService, inventory: inventoryService}
 }

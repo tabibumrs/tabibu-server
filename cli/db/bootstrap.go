@@ -109,6 +109,10 @@ func EnsureBootstrap(dbURL string, out io.Writer) error {
 		return err
 	}
 
+	if err := ensureInstallation(db, out); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -356,6 +360,38 @@ func ensureSystemUser(db *sql.DB, out io.Writer, roleID, deptID int64) error {
 		fmt.Fprintf(out, "  ✓  System user  (%s) — created\n", systemUserID)
 	} else {
 		fmt.Fprintf(out, "  ✓  System user  (%s) — already exists\n", systemUserID)
+	}
+	return nil
+}
+
+// ensureInstallation seeds the single installations row every instance
+// needs (see that table's own schema comment: "single row populated at
+// first setup"). facility_name/kmhfl_code/county/sub_county/country/
+// currency_code are left NULL — a real admin fills those in afterward via
+// `tabibu admin installation update` (or a future admin-module screen), not
+// guessed here. schema_version is read from golang-migrate's own
+// schema_migrations table so it reflects whatever was actually applied,
+// not a hardcoded guess that would drift as migrations are added.
+func ensureInstallation(db *sql.DB, out io.Writer) error {
+	var schemaVersion string
+	if err := db.QueryRow(`SELECT version::text FROM schema_migrations ORDER BY version DESC LIMIT 1`).Scan(&schemaVersion); err != nil {
+		schemaVersion = ""
+	}
+
+	res, err := db.Exec(
+		`INSERT INTO installations (id, schema_version, app_version, installed_by)
+		 VALUES (1, $1, $2, '__system__')
+		 ON CONFLICT (id) DO NOTHING`,
+		schemaVersion, serverconfig.CurrentVersion,
+	)
+	if err != nil {
+		return fmt.Errorf("bootstrap: ensure installation: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		fmt.Fprintf(out, "  ✓  Installation record (id=1) — created\n")
+	} else {
+		fmt.Fprintf(out, "  ✓  Installation record (id=1) — already exists\n")
 	}
 	return nil
 }

@@ -44,10 +44,9 @@ func (r *Repo) ListEncounters(ctx context.Context, filters models.ListEncounters
 		return listquery.Page[models.Encounter]{}, fmt.Errorf("visits: list encounters: count: %w", err)
 	}
 
-	sortColumn := encounterSortColumns[p.Sort]
 	var encounters []models.Encounter
 	err := base.Session(&gorm.Session{}).
-		Order(sortColumn + " " + string(p.Order)).
+		Order(p.OrderClause(encounterSortColumns, "encounter_datetime")).
 		Limit(p.Limit()).Offset(p.Offset()).
 		Find(&encounters).Error
 	if err != nil {

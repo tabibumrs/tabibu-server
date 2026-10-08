@@ -26,16 +26,18 @@ func (r *Repo) ListInventoryItems(ctx context.Context, filters models.ListInvent
 	if filters.Category != "" {
 		q = q.Where("category = ?", filters.Category)
 	}
+	if filters.DrugID != "" {
+		q = q.Where("drug_id = ?", filters.DrugID)
+	}
 
 	var total int64
 	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return listquery.Page[models.InventoryItem]{}, fmt.Errorf("inventory: list inventory items: count: %w", err)
 	}
 
-	sortColumn := inventoryItemSortColumns[p.Sort]
 	var items []models.InventoryItem
 	err := q.Session(&gorm.Session{}).
-		Order(sortColumn + " " + string(p.Order)).
+		Order(p.OrderClause(inventoryItemSortColumns, "item_name")).
 		Limit(p.Limit()).Offset(p.Offset()).
 		Find(&items).Error
 	if err != nil {
