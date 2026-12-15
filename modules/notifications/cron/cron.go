@@ -6,8 +6,8 @@ import (
 )
 
 type Manager struct {
-	repo     repo.Repository
-	email    notify.EmailSender
+	repo  repo.Repository
+	email notify.EmailSender
 }
 
 func New(r repo.Repository, email notify.EmailSender) *Manager {

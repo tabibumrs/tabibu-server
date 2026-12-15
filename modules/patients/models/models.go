@@ -200,6 +200,10 @@ type ListQueueFilters struct {
 	Priority     enums.TriagePriority
 }
 
+var ListQueueIncludeOptions = []listquery.IncludeOption{
+	{Name: "patient", Label: "The queued patient, with core demographics"},
+}
+
 var ListQueueFilterOptions = []listquery.FilterOption{
 	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Filter by patient id"},
 	{Field: "visit_id", Type: listquery.FieldTypeInt, Label: "Filter by visit id"},

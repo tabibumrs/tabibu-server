@@ -61,7 +61,7 @@ func (h *Handler) ListOrders(c *pine.Ctx) error {
 		filters.HasDrugOrder = &b
 	}
 
-	page, err := h.repo.ListOrders(c.Context(), filters, p)
+	page, err := h.repo.ListOrders(c.Context(), filters, p, listquery.ParseIncludes(c))
 	if err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}

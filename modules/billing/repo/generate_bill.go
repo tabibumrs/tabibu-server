@@ -40,7 +40,7 @@ func (r *Repo) GenerateBill(ctx context.Context, claims auth.Claims, req models.
 
 	var allOrders []ordersmodels.Order
 	for _, enc := range encounters.Data {
-		page, err := r.orders.ListOrders(ctx, ordersmodels.ListOrdersFilters{EncounterID: enc.ID}, listquery.Params{Page: 1, PerPage: listquery.MaxPerPage, Sort: "date_activated", Order: listquery.OrderDesc})
+		page, err := r.orders.ListOrders(ctx, ordersmodels.ListOrdersFilters{EncounterID: enc.ID}, listquery.Params{Page: 1, PerPage: listquery.MaxPerPage, Sort: "date_activated", Order: listquery.OrderDesc}, nil)
 		if err != nil {
 			return models.BillWithItems{}, fmt.Errorf("billing: generate bill: list orders: %w", err)
 		}

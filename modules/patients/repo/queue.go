@@ -77,7 +77,49 @@ func (r *Repo) UpdateQueueEntry(ctx context.Context, id int64, req models.Update
 // (GET /patients/:id/queue) and "everyone currently queued"
 // (GET /patients/queue, unfiltered) — same "patient_id as an optional
 // filter" shape as clinical's ListVitals.
-func (r *Repo) ListQueueEntries(ctx context.Context, filters models.ListQueueFilters, p listquery.Params) (listquery.Page[models.PatientQueue], error) {
+//
+// includeNames: "patient" bulk-resolves each entry's patient (with person
+// demographics) into page.Included["patient"][patientID] — the same shape
+// visits' ?include=patient uses, so a queue screen never has to lean on a
+// separately fetched patients list just to show names and avatars.
+func (r *Repo) ListQueueEntries(ctx context.Context, filters models.ListQueueFilters, p listquery.Params, includeNames []string) (listquery.Page[models.PatientQueue], error) {
+	page, err := r.listQueuePage(ctx, filters, p)
+	if err != nil || len(includeNames) == 0 {
+		return page, err
+	}
+	page.Options.Includes = models.ListQueueIncludeOptions
+	if len(page.Data) == 0 {
+		return page, nil
+	}
+	for _, name := range includeNames {
+		if name != "patient" {
+			continue
+		}
+		seen := map[string]bool{}
+		ids := make([]string, 0, len(page.Data))
+		for _, e := range page.Data {
+			if !seen[e.PatientID] {
+				seen[e.PatientID] = true
+				ids = append(ids, e.PatientID)
+			}
+		}
+		patients, err := r.GetPatientsByIDs(ctx, ids)
+		if err != nil {
+			return listquery.Page[models.PatientQueue]{}, fmt.Errorf("patients: list queue entries: include patient: %w", err)
+		}
+		vals := make(map[string]any, len(patients))
+		for _, pt := range patients {
+			vals[pt.ID] = pt
+		}
+		if page.Included == nil {
+			page.Included = map[string]map[string]any{}
+		}
+		page.Included["patient"] = vals
+	}
+	return page, nil
+}
+
+func (r *Repo) listQueuePage(ctx context.Context, filters models.ListQueueFilters, p listquery.Params) (listquery.Page[models.PatientQueue], error) {
 	base := r.db.WithContext(ctx).Model(&models.PatientQueue{})
 	if filters.PatientID != "" {
 		base = base.Where("patient_id = ?", filters.PatientID)

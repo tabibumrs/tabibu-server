@@ -37,7 +37,7 @@ type Repository interface {
 	ListIdentifierTypes(ctx context.Context, filters models.ListIdentifierTypesFilters, p listquery.Params) (listquery.Page[models.PatientIdentifierType], error)
 
 	CreateQueueEntry(ctx context.Context, patientID string, visitID int64, service string, departmentID *int64, priority enums.TriagePriority) (models.PatientQueue, error)
-	ListQueueEntries(ctx context.Context, filters models.ListQueueFilters, p listquery.Params) (listquery.Page[models.PatientQueue], error)
+	ListQueueEntries(ctx context.Context, filters models.ListQueueFilters, p listquery.Params, includeNames []string) (listquery.Page[models.PatientQueue], error)
 	UpdateQueueEntry(ctx context.Context, id int64, req models.UpdateQueueEntryRequest) (models.PatientQueue, error)
 	DeleteQueueEntriesForVisit(ctx context.Context, visitID int64) error
 }

@@ -64,7 +64,9 @@ func (h *Handler) CreateOrderable(c *pine.Ctx) error {
 	if err := c.BindJSON(req); err != nil {
 		return h.Error(c, apierr.CodeInvalidRequestBody)
 	}
-	if req.ConceptID == 0 || req.DepartmentID == 0 || req.Code == "" || req.Price == 0 {
+	// A zero price is legitimate — vaccines and ARVs are free at the point
+	// of care; only a negative one is rejected.
+	if req.ConceptID == 0 || req.DepartmentID == 0 || req.Code == "" || req.Price < 0 {
 		return h.Error(c, apierr.CodeOrderableCodeRequired)
 	}
 

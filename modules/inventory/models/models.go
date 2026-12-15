@@ -221,7 +221,7 @@ type CreateOrderableRequest struct {
 	ConceptID       int     `json:"concept_id" pine:"required"`
 	DepartmentID    int64   `json:"department_id" pine:"required"`
 	Code            string  `json:"code" pine:"required"`
-	Price           float64 `json:"price" pine:"required"`
+	Price           float64 `json:"price"`
 	Quantity        float64 `json:"quantity,omitempty"`
 	IsPanel         bool    `json:"is_panel,omitempty"`
 	InventoryItemID *string `json:"inventory_item_id,omitempty"`

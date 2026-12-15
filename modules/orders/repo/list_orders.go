@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/tabibumrs/tabibu-server/modules/orders/models"
 	"github.com/tabibumrs/tabibu-server/pkg/listquery"
@@ -18,7 +19,40 @@ var orderSortColumns = map[string]string{
 // filter set — department_id is the one segmentation mechanism this module
 // builds; there is deliberately no derived "kind" classification (concept
 // classes vary per hospital install and can't be relied on).
-func (r *Repo) ListOrders(ctx context.Context, filters models.ListOrdersFilters, p listquery.Params) (listquery.Page[models.Order], error) {
+//
+// includeNames "patient" resolves each order's patient into
+// page.Included["patient"][patientID] (same shape as visits' include), so
+// a worklist shows names without a separately fetched patients list.
+func (r *Repo) ListOrders(ctx context.Context, filters models.ListOrdersFilters, p listquery.Params, includeNames []string) (listquery.Page[models.Order], error) {
+	page, err := r.listOrdersPage(ctx, filters, p)
+	if err != nil {
+		return page, err
+	}
+	page.Options.Includes = models.ListOrdersIncludeOptions
+	if len(page.Data) == 0 || !slices.Contains(includeNames, "patient") {
+		return page, nil
+	}
+	seen := map[string]bool{}
+	ids := make([]string, 0, len(page.Data))
+	for _, o := range page.Data {
+		if !seen[o.PatientID] {
+			seen[o.PatientID] = true
+			ids = append(ids, o.PatientID)
+		}
+	}
+	patients, err := r.patients.GetPatientsByIDs(ctx, ids)
+	if err != nil {
+		return listquery.Page[models.Order]{}, fmt.Errorf("orders: list orders: include patient: %w", err)
+	}
+	vals := make(map[string]any, len(patients))
+	for _, pt := range patients {
+		vals[pt.ID] = pt
+	}
+	page.Included = map[string]map[string]any{"patient": vals}
+	return page, nil
+}
+
+func (r *Repo) listOrdersPage(ctx context.Context, filters models.ListOrdersFilters, p listquery.Params) (listquery.Page[models.Order], error) {
 	q := r.db.WithContext(ctx).Model(&models.Order{}).Where("voided = false")
 
 	if filters.Query != "" {

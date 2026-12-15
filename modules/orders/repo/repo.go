@@ -21,7 +21,7 @@ type Repository interface {
 	// details are static once created, so callers fetch in full upfront
 	// rather than lazily.
 	GetOrder(ctx context.Context, id int64) (models.Order, error)
-	ListOrders(ctx context.Context, filters models.ListOrdersFilters, p listquery.Params) (listquery.Page[models.Order], error)
+	ListOrders(ctx context.Context, filters models.ListOrdersFilters, p listquery.Params, includeNames []string) (listquery.Page[models.Order], error)
 	UpdateOrder(ctx context.Context, id int64, req models.UpdateOrderRequest) (models.Order, error)
 	VoidOrder(ctx context.Context, id int64, voidedBy, reason string) error
 }

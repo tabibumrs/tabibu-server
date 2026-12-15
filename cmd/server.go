@@ -2,8 +2,11 @@ package cmd
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"fmt"
+	"github.com/tabibumrs/tabibu-server/modules/dashboard"
+	"github.com/tabibumrs/tabibu-server/modules/files"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +19,8 @@ import (
 	"github.com/BryanMwangi/pine/cors"
 	"github.com/BryanMwangi/pine/limiter"
 	"github.com/BryanMwangi/pine/logger"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/viper"
 
@@ -36,6 +41,7 @@ import (
 	"github.com/tabibumrs/tabibu-server/modules/patients"
 	"github.com/tabibumrs/tabibu-server/modules/persons"
 	"github.com/tabibumrs/tabibu-server/modules/visits"
+	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 	"github.com/tabibumrs/tabibu-server/pkg/broker"
 	brokerKafka "github.com/tabibumrs/tabibu-server/pkg/broker/providers/kafka"
 	brokerRabbitMQ "github.com/tabibumrs/tabibu-server/pkg/broker/providers/rabbitmq"
@@ -103,6 +109,12 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		return fmt.Errorf("server: connect to database: %w", err)
 	}
 	metrics.RegisterGORMCallbacks(database.ORM)
+	// Connection-pool stats (open/in-use/idle/max, waits) on /metrics, and a
+	// ping the admin metrics socket's sampler reports as database "up".
+	if sqlDB, err := database.ORM.DB(); err == nil {
+		prometheus.MustRegister(collectors.NewDBStatsCollector(sqlDB, "tabibu"))
+		metrics.Live.SetDBPinger(sqlDB.PingContext)
+	}
 
 	// Offline queue — shared watermill-sqlite bus.
 	offlineQ, err := offline.New(database.SQLite, cfg.Offline.MaxRetries, cfg.Offline.RetryInterval)
@@ -193,7 +205,8 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 	// checks at order creation), so orders is constructed next. billing
 	// depends on orders.Service only; inventory and billing don't depend on
 	// each other.
-	inventoryModule := inventory.New(deps, inventory.Deps{})
+	filesModule := files.New(deps)
+	inventoryModule := inventory.New(deps, inventory.Deps{Files: filesModule.Service()})
 	ordersModule := orders.New(deps, orders.Deps{Patients: patientsModule.Service(), Visits: visitsModule.Service(), Concepts: conceptsModule.Service(), Inventory: inventoryModule.Service()})
 	billingModule := billing.New(deps, billing.Deps{Orders: ordersModule.Service(), Visits: visitsModule.Service()})
 
@@ -241,7 +254,17 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		return c.JSON(map[string]string{"status": "ok"})
 	})
 
+	// Public by default for Prometheus; [metrics] token, when set, requires
+	// a matching bearer token (constant-time compare — no user session, so
+	// scrapers don't need accounts).
+	metricsToken := []byte(cfg.Metrics.Token)
 	app.Get("/metrics", func(c *pine.Ctx) error {
+		if len(metricsToken) > 0 {
+			got := []byte(strings.TrimPrefix(c.Header("Authorization"), "Bearer "))
+			if subtle.ConstantTimeCompare(got, metricsToken) != 1 {
+				return apierr.Error(c, apierr.CodeUnauthorized)
+			}
+		}
 		promhttp.Handler().ServeHTTP(c.Response.Unwrap(), c.Request)
 		return nil
 	})
@@ -322,6 +345,8 @@ func Run(ctx context.Context, cfg *config.Config, ready chan struct{}) error {
 		visitsModule,
 		notifications.New(deps, hub, cfg.Notifications),
 		extensions.New(deps, cfg.Extension, extRuntime),
+		filesModule,
+		dashboard.New(deps),
 	}
 
 	cronRunner := pkgcron.New()

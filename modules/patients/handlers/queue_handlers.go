@@ -119,7 +119,7 @@ func (h *Handler) ListQueueEntries(c *pine.Ctx) error {
 		}
 	}
 
-	page, err := h.repo.ListQueueEntries(c.Context(), filters, p)
+	page, err := h.repo.ListQueueEntries(c.Context(), filters, p, listquery.ParseIncludes(c))
 	if err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}

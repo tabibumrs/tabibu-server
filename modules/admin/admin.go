@@ -116,10 +116,10 @@ func New(deps module.Deps, cfg Config, d Deps) *Module {
 // that would just tick and no-op forever.
 func (m *Module) RegisterJobs(r *pkgcron.Runner) {
 	if m.dbBackupEnabled {
-		r.Register(m.cron.DBBackupJob(m.dbBackupInterval))
+		r.Register("Database backup", m.cron.DBBackupJob(m.dbBackupInterval))
 	}
 	if m.logBackupEnabled {
-		r.Register(m.cron.LogBackupJob(m.logBackupInterval))
+		r.Register("Log backup", m.cron.LogBackupJob(m.logBackupInterval))
 	}
 }
 
@@ -147,12 +147,13 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 
 	v1.Post("/account/logout", h.Logout)
 
+	// Literal paths before /:id, or /:id swallows them.
 	account := v1.Group("/account", m.auth.Middleware)
+	account.Get("/username-available", h.CheckUsernameAvailable)
+	account.Get("/email-available", h.CheckEmailAvailable)
 	account.Get("/:id", h.Account)
 	account.Put("/:id", h.UpdateUser)
 	account.Post("/:id/reset-password", h.ResetPassword)
-	account.Get("/username-available", h.CheckUsernameAvailable)
-	account.Get("/email-available", h.CheckEmailAvailable)
 
 	enumsGroup := v1.Group("/enums", m.auth.Middleware)
 	enumsGroup.Get("/", h.ListEnums)
@@ -204,11 +205,13 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	resources.Post("/resources/:table/:id/access-grants", h.GrantResourceAccess)
 	resources.Delete("/resources/:table/:id/access-grants/:userId", h.RevokeResourceAccess)
 
-	// Does not chain m.auth.Middleware — that middleware only reads the
+	// Admin observability sockets, both under /admin/metrics/. Neither
+	// chains m.auth.Middleware — that middleware only reads the
 	// Authorization header/cookie, but a browser cannot set headers on a
-	// WebSocket handshake. LogsWS does its own manual ?token= auth and
-	// admin:logs:view privilege check instead (design.md §15 item 3).
-	v1.Get("/admin/logs/ws", h.LogsWS)
+	// WebSocket handshake — so each does its own manual ?token= auth and
+	// privilege check (handlers.authorizeWS, design.md §15 item 3).
+	v1.Get("/admin/metrics/ws", h.MetricsWS)   // admin:system:view
+	v1.Get("/admin/metrics/logs/ws", h.LogsWS) // admin:logs:view
 }
 
 // RegisterAPIRoutes exposes management operations on /v1/api/admin/... for

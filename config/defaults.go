@@ -108,6 +108,13 @@ db_backup_interval_hours   = 24
 log_backup_enabled         = false
 log_backup_interval_hours  = 24
 
+[metrics]
+# Prometheus /metrics endpoint. Leave token empty to keep it public; set it
+# to require "Authorization: Bearer <token>" (Prometheus scrape config:
+# authorization.credentials). Host CPU/RAM/disk are never exposed here —
+# only to admins with admin:system:view, over /v1/admin/metrics/ws.
+token = ""
+
 # ── API keys for CLI/SDK remote access ────────────────────────────────────────
 # Add entries here via: tabibu api-key create --label "description"
 # Each key is printed once on creation; keep this file at 600 permissions.

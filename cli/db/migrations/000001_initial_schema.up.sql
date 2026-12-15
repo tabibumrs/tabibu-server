@@ -1,11 +1,21 @@
 -- =============================================================================
--- Tabibu MRS — schema v6.3 (PostgreSQL)
+-- Tabibu MRS — schema v6.5 (PostgreSQL)
 -- Concept- and department-driven generic design
 -- v6.1: concept UUID/descriptions/map_type validation; FHIR/HIE tables
 -- v6.2: vitals → obs (concept-driven); drop organizations, consents,
 --       provenance_records, vital_sign_definitions; remove SAME-AS-SELF
 -- v6.3: notifications.deleted/notification_targets.deleted_at -> voided,
 --       matching the voided-bool soft-delete convention everywhere else
+-- v6.4: drugs/orderables (+ their attribute tables) moved into "10.
+--       Inventory and dispensing" — inventory now owns the full orderable
+--       catalog, not just stock; orderables.inventory_item_id optionally
+--       links a service to the equipment/item it depends on (e.g. an MRI
+--       scan to the MRI machine); orders.station_id optionally narrows an
+--       order to one of its department's stations (mirrors
+--       encounters.station_id)
+-- v6.5: installations.country/currency_code added — the frontend's prices
+--       now render in the installation's own currency instead of a
+--       hardcoded USD default
 -- =============================================================================
 -- Design thesis
 --   Everything orderable, every result, and every report is generic and driven
@@ -44,6 +54,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 -- Clinical vocabulary remains in concepts; enums are limited to stable system
 -- states used by constraints and application control flow.
 -- =============================================================================
+CREATE TYPE "public"."allergy_category_enum" AS ENUM ('drug', 'food', 'environment', 'other');
 CREATE TYPE "public"."appointment_status_enum" AS ENUM ('scheduled', 'rescheduled', 'ongoing', 'completed', 'cancelled');
 CREATE TYPE "public"."attr_datatype_enum" AS ENUM ('text', 'numeric', 'boolean', 'date', 'datetime', 'coded');
 CREATE TYPE "public"."blood_group_enum" AS ENUM ('A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-');
@@ -169,7 +180,6 @@ CREATE TABLE "public"."relationship_types" (
 CREATE TABLE "public"."patients" (
     "id" uuid NOT NULL,
     "blood_group" blood_group_enum,
-    "allergy_status" text NOT NULL DEFAULT 'unknown',
     "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "created_by" uuid,
     "voided" boolean NOT NULL DEFAULT false,
@@ -209,7 +219,8 @@ CREATE TABLE "public"."patient_conditions" (
     "patient_id" uuid NOT NULL,
     "condition_concept" int,
     "condition_non_coded" text,
-    "category" text,
+    "category_concept" int,
+    "category_non_coded" text,
     "clinical_status" condition_status_enum NOT NULL DEFAULT 'active',
     "laterality" laterality_enum NOT NULL DEFAULT 'not_applicable',
     "severity" severity_enum,
@@ -223,6 +234,31 @@ CREATE TABLE "public"."patient_conditions" (
     PRIMARY KEY ("id"),
     CHECK (condition_concept IS NOT NULL OR condition_non_coded IS NOT NULL)
 );
+
+CREATE TABLE "public"."patient_allergies" (
+    "id" bigserial NOT NULL,
+    "patient_id" uuid NOT NULL,
+    "encounter_id" bigint,
+    "category" allergy_category_enum NOT NULL DEFAULT 'other',
+    "allergen_concept" int,
+    "allergen_non_coded" text,
+    "reaction_concept" int,
+    "reaction_non_coded" text,
+    "severity" severity_enum,
+    "clinical_status" condition_status_enum NOT NULL DEFAULT 'active',
+    "onset_date" timestamptz,
+    "comment" text,
+    "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "created_by" uuid,
+    "voided" boolean NOT NULL DEFAULT false,
+    "voided_by" uuid,
+    "date_voided" timestamptz,
+    "void_reason" text,
+    PRIMARY KEY ("id"),
+    CHECK (allergen_concept IS NOT NULL OR allergen_non_coded IS NOT NULL)
+);
+
+CREATE INDEX "patient_allergies_ix_patient_id" ON "public"."patient_allergies" ("patient_id");
 
 -- =============================================================================
 -- 3. Access control and staff identity
@@ -290,6 +326,12 @@ CREATE TABLE "public"."installations" (
     "kmhfl_code" text,
     "county" text,
     "sub_county" text,
+    -- country is free text (not ISO 3166 validated), same latitude as
+    -- county/sub_county. currency_code is an ISO 4217 code (e.g. "KES",
+    -- "USD") the frontend's Price component passes straight into
+    -- Intl.NumberFormat — no separate symbol/decimal-places column needed.
+    "country" text,
+    "currency_code" text,
     "installed_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "installed_by" text NOT NULL,
     "extra" jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -539,7 +581,8 @@ CREATE TABLE "public"."visitors" (
 -- 7. Orders and medication safety
 -- orders is the generic request spine. drug_orders is the typed medication
 -- extension for dose, route, quantity, and refill details that should not be
--- stored as unvalidated free text.
+-- stored as unvalidated free text — it links to drugs, which now lives in
+-- section 10 alongside the rest of the inventory-owned catalog.
 -- =============================================================================
 CREATE TABLE "public"."orders" (
     "id" bigserial NOT NULL,
@@ -565,6 +608,10 @@ CREATE TABLE "public"."orders" (
     "date_fulfilled" timestamptz,
     "date_stopped" timestamptz,
     "previous_order_id" bigint,
+    -- Optionally narrows department_id to one of its stations — unvalidated
+    -- passthrough, same convention as encounters.station_id. No station-
+    -- based routing logic reads this yet (see v6.4 changelog note above).
+    "station_id" bigint,
     "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "created_by" uuid,
     "voided" boolean NOT NULL DEFAULT false,
@@ -615,19 +662,6 @@ CREATE TABLE "public"."order_attributes" (
 -- Indexes
 CREATE INDEX "order_attributes_ix_order_attribute_order" ON "public"."order_attributes" ("order_id");
 
-CREATE TABLE "public"."drugs" (
-    "id" uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,
-    "concept_id" int NOT NULL,
-    "generic_name" text NOT NULL,
-    "strength" text,
-    "dosage_form" text,
-    "therapeutic_class" text,
-    "schedule_class" text,
-    "is_controlled" boolean NOT NULL DEFAULT false,
-    "is_active" boolean NOT NULL DEFAULT true,
-    PRIMARY KEY ("id")
-);
-
 CREATE TABLE "public"."drug_orders" (
     "id" bigint NOT NULL,
     "drug_id" uuid,
@@ -660,57 +694,16 @@ CREATE TABLE "public"."inventory_dispenses" (
     "dispensed_by" uuid,
     "dispensed_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "notes" text,
+    "processed_at" timestamptz,
     PRIMARY KEY ("id")
 );
 
 -- =============================================================================
--- 8. Orderable catalog and visit/encounter workflow
--- orderables are the department-scoped service catalog. Attribute type/value
--- tables let departments add service-specific fields without changing DDL.
--- Visits and encounters provide the clinical workflow spine around those orders.
+-- 8. Visit/encounter workflow
+-- Visits and encounters provide the clinical workflow spine around orders.
+-- The orderable service catalog itself (+ its attribute tables) now lives in
+-- section 10, alongside the rest of the inventory-owned catalog.
 -- =============================================================================
-CREATE TABLE "public"."orderables" (
-    "id" bigserial NOT NULL,
-    "concept_id" int NOT NULL,
-    "department_id" bigint NOT NULL,
-    "code" text NOT NULL UNIQUE,
-    "price" numeric(12, 2) NOT NULL DEFAULT 0,
-    "quantity" numeric(12, 2) NOT NULL DEFAULT 0,
-    "is_panel" boolean NOT NULL DEFAULT false,
-    "is_active" boolean NOT NULL DEFAULT true,
-    "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "created_by" uuid,
-    "updated_at" timestamptz,
-    "updated_by" uuid,
-    "retired" boolean NOT NULL DEFAULT false,
-    PRIMARY KEY ("id")
-);
--- Indexes
-CREATE INDEX "orderables_ix_orderable_concept" ON "public"."orderables" ("concept_id");
-CREATE INDEX "orderables_ix_orderable_dept" ON "public"."orderables" ("department_id", "is_active");
-
-CREATE TABLE "public"."orderable_attribute_types" (
-    "id" serial NOT NULL,
-    "name" text NOT NULL,
-    "description" text,
-    "department_id" bigint,
-    "concept_class_id" int,
-    "datatype" attr_datatype_enum NOT NULL DEFAULT 'text',
-    "concept_id" int,
-    "required" boolean NOT NULL DEFAULT false,
-    "sort_weight" int NOT NULL DEFAULT 0,
-    "retired" boolean NOT NULL DEFAULT false,
-    PRIMARY KEY ("id")
-);
-
-CREATE TABLE "public"."orderable_attributes" (
-    "id" bigserial NOT NULL,
-    "orderable_id" bigint NOT NULL,
-    "attribute_type_id" int NOT NULL,
-    "value_reference" text NOT NULL,
-    PRIMARY KEY ("id")
-);
-
 CREATE TABLE "public"."visits" (
     "id" bigserial NOT NULL,
     "patient_id" uuid NOT NULL,
@@ -951,8 +944,25 @@ CREATE TABLE "public"."clinical_document_templates" (
 -- 10. Inventory and dispensing
 -- Inventory remains department-scoped and can link either to a generic concept
 -- or a drug. Batch and movement tables preserve stock traceability, while item
--- attributes handle department-specific inventory metadata.
+-- attributes handle department-specific inventory metadata. Inventory also
+-- owns the full orderable catalog (drugs, orderables + their attribute
+-- tables) — what exists, pricing, codes — not just stock: orders references
+-- these by id and checks stock informationally before creating an order, but
+-- never owns or gates their creation.
 -- =============================================================================
+CREATE TABLE "public"."drugs" (
+    "id" uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,
+    "concept_id" int NOT NULL,
+    "generic_name" text NOT NULL,
+    "strength" text,
+    "dosage_form" text,
+    "therapeutic_class" text,
+    "schedule_class" text,
+    "is_controlled" boolean NOT NULL DEFAULT false,
+    "is_active" boolean NOT NULL DEFAULT true,
+    PRIMARY KEY ("id")
+);
+
 CREATE TABLE "public"."inventory_items" (
     "id" uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,
     "department_id" bigint NOT NULL,
@@ -963,16 +973,65 @@ CREATE TABLE "public"."inventory_items" (
     "unit_of_measure" text,
     "current_quantity" numeric NOT NULL DEFAULT 0,
     "reorder_level" numeric,
+    "category" text NOT NULL DEFAULT 'supply',
     "is_active" boolean NOT NULL DEFAULT true,
     "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "created_by" uuid,
     "updated_at" timestamptz,
     "updated_by" uuid,
     "retired" boolean NOT NULL DEFAULT false,
-    PRIMARY KEY ("id")
+    PRIMARY KEY ("id"),
+    CONSTRAINT "inventory_items_ck_category" CHECK ("category" IN ('drug', 'supply', 'equipment'))
 );
 -- Indexes
 CREATE INDEX "inventory_items_ix_inventory_item_dept" ON "public"."inventory_items" ("department_id", "is_active");
+
+CREATE TABLE "public"."orderables" (
+    "id" bigserial NOT NULL,
+    "concept_id" int NOT NULL,
+    "department_id" bigint NOT NULL,
+    "code" text NOT NULL UNIQUE,
+    "price" numeric(12, 2) NOT NULL DEFAULT 0,
+    "quantity" numeric(12, 2) NOT NULL DEFAULT 0,
+    "is_panel" boolean NOT NULL DEFAULT false,
+    "is_active" boolean NOT NULL DEFAULT true,
+    "created_at" timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "created_by" uuid,
+    "updated_at" timestamptz,
+    "updated_by" uuid,
+    "retired" boolean NOT NULL DEFAULT false,
+    -- Optionally links this orderable to the inventory item it depends on
+    -- (e.g. an "MRI scan" orderable to the "MRI machine" equipment item) —
+    -- any item category, catalog link only, no reservation/availability
+    -- tracking (see v6.4 changelog note above).
+    "inventory_item_id" uuid,
+    PRIMARY KEY ("id")
+);
+-- Indexes
+CREATE INDEX "orderables_ix_orderable_concept" ON "public"."orderables" ("concept_id");
+CREATE INDEX "orderables_ix_orderable_dept" ON "public"."orderables" ("department_id", "is_active");
+
+CREATE TABLE "public"."orderable_attribute_types" (
+    "id" serial NOT NULL,
+    "name" text NOT NULL,
+    "description" text,
+    "department_id" bigint,
+    "concept_class_id" int,
+    "datatype" attr_datatype_enum NOT NULL DEFAULT 'text',
+    "concept_id" int,
+    "required" boolean NOT NULL DEFAULT false,
+    "sort_weight" int NOT NULL DEFAULT 0,
+    "retired" boolean NOT NULL DEFAULT false,
+    PRIMARY KEY ("id")
+);
+
+CREATE TABLE "public"."orderable_attributes" (
+    "id" bigserial NOT NULL,
+    "orderable_id" bigint NOT NULL,
+    "attribute_type_id" int NOT NULL,
+    "value_reference" text NOT NULL,
+    PRIMARY KEY ("id")
+);
 
 CREATE TABLE "public"."inventory_item_attribute_types" (
     "id" serial NOT NULL,
@@ -1473,6 +1532,22 @@ CREATE TABLE "public"."resource_access_grants" (
 );
 
 -- =============================================================================
+-- Backup records — manifest of DB/log backups written to the ObjectStore
+-- =============================================================================
+CREATE TABLE "public"."backup_records" (
+    "id"         bigserial NOT NULL,
+    "kind"       text NOT NULL,          -- 'db' | 'log'
+    "key"        text NOT NULL,          -- ObjectStore key, e.g. "backup/db/2026-09-10T030000Z.dump"
+    "size_bytes" bigint NOT NULL,
+    "status"     text NOT NULL,          -- 'ok' | 'failed'
+    "error"      text,
+    "created_at" timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY ("id")
+);
+
+CREATE INDEX "backup_records_ix_kind_created_at" ON "public"."backup_records" ("kind", "created_at");
+
+-- =============================================================================
 -- Extensions — installed third-party integrations and add-ons
 -- =============================================================================
 CREATE TABLE "public"."extensions" (
@@ -1488,7 +1563,7 @@ CREATE TABLE "public"."extensions" (
     "is_enabled"          bool        NOT NULL DEFAULT true,
     "auto_update"         bool        NOT NULL DEFAULT false,
     "stop_grace_period"   int         NOT NULL DEFAULT 30,
-    "binary_path"         text        NOT NULL DEFAULT 'bin/extension', 
+    "binary_path"         text        NOT NULL DEFAULT 'bin/extension',
     "has_ui"              bool        NOT NULL DEFAULT false,
     "ui_port"             int,
     "ui_path"             text,
@@ -1616,6 +1691,7 @@ ALTER TABLE "public"."orderable_attribute_types" ADD CONSTRAINT "fk_orderable_at
 ALTER TABLE "public"."orderables" ADD CONSTRAINT "fk_orderables_concept_id_concepts_id" FOREIGN KEY("concept_id") REFERENCES "public"."concepts"("id");
 ALTER TABLE "public"."orderables" ADD CONSTRAINT "fk_orderables_created_by_users_id" FOREIGN KEY("created_by") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."orderables" ADD CONSTRAINT "fk_orderables_department_id_departments_id" FOREIGN KEY("department_id") REFERENCES "public"."departments"("id");
+ALTER TABLE "public"."orderables" ADD CONSTRAINT "fk_orderables_inventory_item_id_inventory_items_id" FOREIGN KEY("inventory_item_id") REFERENCES "public"."inventory_items"("id");
 ALTER TABLE "public"."orders" ADD CONSTRAINT "fk_orders_concept_id_concepts_id" FOREIGN KEY("concept_id") REFERENCES "public"."concepts"("id");
 ALTER TABLE "public"."orders" ADD CONSTRAINT "fk_orders_created_by_users_id" FOREIGN KEY("created_by") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."orders" ADD CONSTRAINT "fk_orders_department_id_departments_id" FOREIGN KEY("department_id") REFERENCES "public"."departments"("id");
@@ -1627,8 +1703,16 @@ ALTER TABLE "public"."orders" ADD CONSTRAINT "fk_orders_orderable_id_orderables_
 ALTER TABLE "public"."orders" ADD CONSTRAINT "fk_orders_patient_id_patients_id" FOREIGN KEY("patient_id") REFERENCES "public"."patients"("id");
 ALTER TABLE "public"."orders" ADD CONSTRAINT "fk_orders_previous_order_id_orders_id" FOREIGN KEY("previous_order_id") REFERENCES "public"."orders"("id");
 ALTER TABLE "public"."orders" ADD CONSTRAINT "fk_orders_voided_by_users_id" FOREIGN KEY("voided_by") REFERENCES "public"."users"("id");
+ALTER TABLE "public"."orders" ADD CONSTRAINT "fk_orders_station_id_stations_id" FOREIGN KEY("station_id") REFERENCES "public"."stations"("id");
 ALTER TABLE "public"."person_attribute_types" ADD CONSTRAINT "fk_person_attribute_types_concept_domain_concepts_id" FOREIGN KEY("concept_domain") REFERENCES "public"."concepts"("id");
+ALTER TABLE "public"."patient_allergies" ADD CONSTRAINT "fk_patient_allergies_patient_id_patients_id" FOREIGN KEY("patient_id") REFERENCES "public"."patients"("id");
+ALTER TABLE "public"."patient_allergies" ADD CONSTRAINT "fk_patient_allergies_encounter_id_encounters_id" FOREIGN KEY("encounter_id") REFERENCES "public"."encounters"("id");
+ALTER TABLE "public"."patient_allergies" ADD CONSTRAINT "fk_patient_allergies_allergen_concept_concepts_id" FOREIGN KEY("allergen_concept") REFERENCES "public"."concepts"("id");
+ALTER TABLE "public"."patient_allergies" ADD CONSTRAINT "fk_patient_allergies_reaction_concept_concepts_id" FOREIGN KEY("reaction_concept") REFERENCES "public"."concepts"("id");
+ALTER TABLE "public"."patient_allergies" ADD CONSTRAINT "fk_patient_allergies_created_by_users_id" FOREIGN KEY("created_by") REFERENCES "public"."users"("id");
+ALTER TABLE "public"."patient_allergies" ADD CONSTRAINT "fk_patient_allergies_voided_by_users_id" FOREIGN KEY("voided_by") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."patient_conditions" ADD CONSTRAINT "fk_patient_conditions_condition_concept_concepts_id" FOREIGN KEY("condition_concept") REFERENCES "public"."concepts"("id");
+ALTER TABLE "public"."patient_conditions" ADD CONSTRAINT "fk_patient_conditions_category_concept_concepts_id" FOREIGN KEY("category_concept") REFERENCES "public"."concepts"("id");
 ALTER TABLE "public"."patient_conditions" ADD CONSTRAINT "fk_patient_conditions_created_by_users_id" FOREIGN KEY("created_by") REFERENCES "public"."users"("id");
 ALTER TABLE "public"."patient_conditions" ADD CONSTRAINT "fk_patient_conditions_encounter_id_encounters_id" FOREIGN KEY("encounter_id") REFERENCES "public"."encounters"("id");
 ALTER TABLE "public"."patient_conditions" ADD CONSTRAINT "fk_patient_conditions_patient_id_patients_id" FOREIGN KEY("patient_id") REFERENCES "public"."patients"("id");

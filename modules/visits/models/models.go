@@ -264,10 +264,64 @@ type Appointment struct {
 	Status        enums.AppointmentStatus `json:"status" gorm:"column:status"`
 	BookingOrigin *string                 `json:"booking_origin,omitempty" gorm:"column:booking_origin"`
 	CreatedAt     time.Time               `json:"created_at" gorm:"column:created_at;autoCreateTime"`
+	CreatedBy     *string                 `json:"created_by,omitempty" gorm:"column:created_by;type:uuid"`
 	Voided        bool                    `json:"voided" gorm:"column:voided"`
 }
 
 func (Appointment) TableName() string { return "appointments" }
+
+// CreateAppointmentRequest books a patient into a department's diary.
+// StaffID is optional (any clinician in the department); DurationMins
+// defaults to 30 (the schema default).
+type CreateAppointmentRequest struct {
+	PatientID     string    `json:"patient_id"`
+	DepartmentID  int64     `json:"department_id"`
+	StaffID       *string   `json:"staff_id,omitempty"`
+	ScheduledAt   time.Time `json:"scheduled_at"`
+	DurationMins  int       `json:"duration_mins,omitempty"`
+	BookingOrigin *string   `json:"booking_origin,omitempty"`
+}
+
+// UpdateAppointmentRequest carries a partial update — nil fields are left
+// unchanged. Moving ScheduledAt on a scheduled appointment marks it
+// rescheduled; Status may move to cancelled or completed directly (check-in
+// is its own route, since it also opens a visit).
+type UpdateAppointmentRequest struct {
+	DepartmentID *int64                   `json:"department_id,omitempty"`
+	StaffID      *string                  `json:"staff_id,omitempty"`
+	ScheduledAt  *time.Time               `json:"scheduled_at,omitempty"`
+	DurationMins *int                     `json:"duration_mins,omitempty"`
+	Status       *enums.AppointmentStatus `json:"status,omitempty"`
+}
+
+// ListAppointmentsFilters — From/To bound scheduled_at (inclusive start,
+// exclusive end), which is how a Day/Week/Month calendar asks for its range.
+type ListAppointmentsFilters struct {
+	PatientID    string
+	DepartmentID int64
+	StaffID      string
+	Status       enums.AppointmentStatus
+	From         *time.Time
+	To           *time.Time
+}
+
+var AppointmentSortOptions = []listquery.SortOption{
+	{Field: "scheduled_at", Type: listquery.FieldTypeDate, Label: "Scheduled for"},
+	{Field: "created_at", Type: listquery.FieldTypeDate, Label: "Booked at"},
+}
+
+var ListAppointmentsFilterOptions = []listquery.FilterOption{
+	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Exact patient id"},
+	{Field: "department_id", Type: listquery.FieldTypeInt, Label: "Department"},
+	{Field: "staff_id", Type: listquery.FieldTypeUUID, Label: "Clinician"},
+	{Field: "status", Type: listquery.FieldTypeEnum, EnumName: "appointment_status", Label: "Status"},
+	{Field: "from", Type: listquery.FieldTypeDate, Label: "Scheduled from"},
+	{Field: "to", Type: listquery.FieldTypeDate, Label: "Scheduled before"},
+}
+
+var ListAppointmentsIncludeOptions = []listquery.IncludeOption{
+	{Name: "patient", Label: "The appointment's patient, with core demographics"},
+}
 
 type CareEpisode struct {
 	ID               int64      `json:"id" gorm:"primaryKey;column:id;autoIncrement"`

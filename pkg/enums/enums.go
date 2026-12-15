@@ -435,6 +435,37 @@ func (f *FormStatus) Scan(value interface{}) error {
 func (f FormStatus) Value() (driver.Value, error) { return string(f), nil }
 
 // --------------------------------------------------------------------------
+// JobStatus — a background (cron) job's live state. Not a Postgres enum:
+// job state lives in memory (pkg/cron), but it's listed in Catalog() so the
+// app can map each status to a colour and filter jobs by it.
+// --------------------------------------------------------------------------
+
+type JobStatus string
+
+const (
+	JobStatusIdle    JobStatus = "idle"
+	JobStatusRunning JobStatus = "running"
+	JobStatusFailed  JobStatus = "failed"
+	// JobStatusStopped — Pine removed the job after too many consecutive
+	// failures; it won't run again until the server restarts.
+	JobStatusStopped JobStatus = "stopped"
+)
+
+func (j *JobStatus) UnmarshalJSON(data []byte) error {
+	var raw string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	v := JobStatus(strings.ToLower(strings.TrimSpace(raw)))
+	switch v {
+	case JobStatusIdle, JobStatusRunning, JobStatusFailed, JobStatusStopped:
+		*j = v
+		return nil
+	}
+	return fmt.Errorf("invalid job_status %q: must be idle, running, failed, or stopped", raw)
+}
+
+// --------------------------------------------------------------------------
 // Laterality — laterality_enum
 // --------------------------------------------------------------------------
 

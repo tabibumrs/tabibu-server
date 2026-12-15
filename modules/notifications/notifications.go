@@ -59,6 +59,12 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	g := v1.Group("/notifications")
 	g.Post("/device", h.RegisterDevice)
 
+	inbox := v1.Group("/notifications", m.auth.Middleware)
+	inbox.Get("/", h.ListInbox) // ?unread=true&type=
+	inbox.Get("/unread-count", h.UnreadCount)
+	inbox.Put("/read-all", h.MarkAllRead)
+	inbox.Put("/:id/read", h.MarkRead)
+
 	// Auth is handled inside realtime.Handler itself via a manual ?token=
 	// parse, not m.auth.Middleware — a browser cannot set headers on a
 	// WebSocket handshake. Reachable by any authenticated user; the
@@ -81,5 +87,5 @@ func (m *Module) RegisterSubscriptions(ctx context.Context, b broker.Broker) {
 
 // RegisterJobs implements module.CronModule.
 func (m *Module) RegisterJobs(r *pkgcron.Runner) {
-	r.Register(m.cron.EscalationJob(m.escalationThreshold, m.escalationInterval))
+	r.Register("Notification escalation", m.cron.EscalationJob(m.escalationThreshold, m.escalationInterval))
 }

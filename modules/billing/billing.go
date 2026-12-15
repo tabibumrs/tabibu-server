@@ -58,3 +58,16 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	read.Get("/bills/:id", h.GetBill)
 	read.Get("/providers", h.ListProviders)
 }
+
+// RegisterAPIRoutes implements module.APIModule — billing under
+// /v1/api/billing for the CLI (API-key auth; the key is the boundary).
+func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
+	h := handlers.New(m.Repository, m.messaging)
+	g := v1api.Group("/billing")
+	g.Post("/bills", h.GenerateBill)
+	g.Post("/bills/:id/payments", h.RecordPayment)
+	g.Get("/bills", h.ListBills)
+	g.Get("/bills/summary", h.GetBillingSummary)
+	g.Get("/bills/:id", h.GetBill)
+	g.Get("/providers", h.ListProviders)
+}

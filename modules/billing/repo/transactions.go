@@ -1,6 +1,8 @@
 package repo
 
 import (
+	"encoding/json"
+
 	"github.com/google/uuid"
 	"github.com/tabibumrs/tabibu-server/modules/billing/models"
 	"gorm.io/gorm"
@@ -19,6 +21,9 @@ func (r *Repo) createTransaction(tx *gorm.DB, provider, targetType, targetID str
 		TransactionType:    "payment",
 		Amount:             amount,
 		Currency:           "KES",
+		// payload is jsonb NOT NULL — a nil RawMessage serializes to NULL
+		// (the column default never applies to an explicit NULL).
+		Payload: json.RawMessage(`{}`),
 	}
 	if err := tx.Create(&txn).Error; err != nil {
 		return models.Transaction{}, err
@@ -29,6 +34,7 @@ func (r *Repo) createTransaction(tx *gorm.DB, provider, targetType, targetID str
 		TargetResourceID: txn.TargetResourceID,
 		EventType:        "initiated",
 		Provider:         provider,
+		Payload:          json.RawMessage(`{}`),
 	}
 	if err := tx.Create(&initiated).Error; err != nil {
 		return models.Transaction{}, err
@@ -48,6 +54,7 @@ func (r *Repo) settleTransaction(tx *gorm.DB, txn models.Transaction) (models.Pa
 		TargetResourceID: txn.TargetResourceID,
 		EventType:        "completed",
 		Provider:         txn.Provider,
+		Payload:          json.RawMessage(`{}`),
 	}
 	if err := tx.Create(&completed).Error; err != nil {
 		return models.Payment{}, err

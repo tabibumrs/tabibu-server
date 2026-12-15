@@ -169,7 +169,7 @@ func (r *Repo) GetUser(ctx context.Context, filters GetUserFilters) (models.User
 func (r *Repo) listUsersQuery(filters ListUsersFilters) *gorm.DB {
 	q := r.db.
 		Table("users").
-		Select("users.*, persons.given_name, persons.family_name, persons.email").
+		Select("users.*, persons.given_name, persons.family_name, persons.email, persons.photo_url").
 		Joins("JOIN persons ON persons.id = users.person_id")
 
 	if !filters.IncludeRetired {

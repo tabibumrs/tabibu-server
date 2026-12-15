@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
+)
 
 // Notification is the content record — one per event, shared across all recipients.
 // Payload carries routing intent for the frontend under the Action field.
@@ -84,3 +88,31 @@ type PushNotificationData struct {
 }
 
 func (PushNotificationData) TableName() string { return "push_notification_data" }
+
+// InboxItem is one notification as its recipient sees it — the shared
+// notifications row joined to that person's own notification_targets row
+// (read state is per recipient). ID is the target id, which is what
+// mark-as-read addresses.
+type InboxItem struct {
+	ID                 string              `json:"id" gorm:"column:id"`
+	NotificationID     string              `json:"notificationId" gorm:"column:notification_id"`
+	NotificationType   string              `json:"notificationType" gorm:"column:notification_type"`
+	Title              string              `json:"title" gorm:"column:title"`
+	Body               string              `json:"body" gorm:"column:body"`
+	Payload            NotificationPayload `json:"payload" gorm:"column:payload;serializer:json"`
+	ImageURL           string              `json:"imageUrl,omitempty" gorm:"column:image_url"`
+	TargetResourceID   string              `json:"targetResourceId,omitempty" gorm:"column:target_resource_id"`
+	TargetResourceType string              `json:"targetResourceType,omitempty" gorm:"column:target_resource_type"`
+	IsRead             bool                `json:"isRead" gorm:"column:is_read"`
+	ReadAt             *time.Time          `json:"readAt,omitempty" gorm:"column:read_at"`
+	CreatedAt          time.Time           `json:"createdAt" gorm:"column:created_at"`
+}
+
+var InboxSortOptions = []listquery.SortOption{
+	{Field: "created_at", Type: listquery.FieldTypeDate, Label: "Received"},
+}
+
+var InboxFilterOptions = []listquery.FilterOption{
+	{Field: "unread", Type: listquery.FieldTypeBool, Label: "Unread only"},
+	{Field: "type", Type: listquery.FieldTypeString, Label: "Notification type"},
+}

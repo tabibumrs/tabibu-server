@@ -44,6 +44,15 @@ type Repository interface {
 	AddEncounterProvider(ctx context.Context, encounterID int64, req models.AddEncounterProviderRequest) (models.EncounterProviderEntry, error)
 	ListEncounterProviders(ctx context.Context, encounterID int64) ([]models.EncounterProviderEntry, error)
 	RemoveEncounterProvider(ctx context.Context, id int64) error
+
+	CreateAppointment(ctx context.Context, claims auth.Claims, req models.CreateAppointmentRequest) (models.Appointment, error)
+	GetAppointment(ctx context.Context, id int64) (models.Appointment, error)
+	ListAppointments(ctx context.Context, filters models.ListAppointmentsFilters, p listquery.Params, includeNames []string) (listquery.Page[models.Appointment], error)
+	UpdateAppointment(ctx context.Context, id int64, req models.UpdateAppointmentRequest) (models.Appointment, error)
+	VoidAppointment(ctx context.Context, id int64) error
+	// CheckInAppointment marks the appointment ongoing and opens a visit for
+	// its patient in its department (or reuses the patient's active visit).
+	CheckInAppointment(ctx context.Context, claims auth.Claims, id int64) (models.Appointment, models.Visit, error)
 }
 
 // ErrPatientNotFound is returned by CreateVisit when req.PatientID doesn't
@@ -100,6 +109,14 @@ var ErrEncounterRoleNotFound = errors.New("visits: encounter role not found")
 // ErrEncounterProviderNotFound is returned by RemoveEncounterProvider when
 // the target row doesn't exist or is already voided.
 var ErrEncounterProviderNotFound = errors.New("visits: encounter provider not found")
+
+// ErrAppointmentNotFound is returned when the target appointment doesn't
+// exist or is voided.
+var ErrAppointmentNotFound = errors.New("visits: appointment not found")
+
+// ErrAppointmentClosed is returned when an update or check-in targets an
+// appointment already completed or cancelled.
+var ErrAppointmentClosed = errors.New("visits: appointment already completed or cancelled")
 
 var _ Repository = (*Repo)(nil)
 

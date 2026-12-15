@@ -1,25 +1,28 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/BryanMwangi/pine"
 	"github.com/BryanMwangi/pine/websocket"
 	gorillaws "github.com/gorilla/websocket"
 	"github.com/tabibumrs/tabibu-server/modules/admin/privileges"
-	"github.com/tabibumrs/tabibu-server/pkg/apierr"
-	"github.com/tabibumrs/tabibu-server/pkg/auth"
 )
 
-// maxLogTailBytes matches Pine's own websocket.WatchFile tail cap — the
-// initial chunk sent when a connection opens or switches files is bounded to
-// this many trailing bytes so a multi-GB log doesn't get sent in one frame.
-const maxLogTailBytes = 5 * 1024 * 1024
+// maxLogTailBytes bounds the initial chunk sent when a connection opens or
+// switches files. The viewer only keeps the last 500 lines, and 256 KiB is
+// comfortably more than that for either log, so the rest would be parsed
+// just to be dropped.
+const maxLogTailBytes = 256 * 1024
+
+// maxLogFrameBytes caps one streamed frame; a burst of appends bigger than
+// this goes out as several frames rather than one huge one.
+const maxLogFrameBytes = 1024 * 1024
 
 // logFiles maps the client-facing "file" selector to the actual filename on
 // disk under logLocation. The client can never supply an arbitrary path —
@@ -44,13 +47,18 @@ type logsWatcher struct {
 	offset  int64  // read offset into the currently selected file
 }
 
-func newLogsWatcher(conn *websocket.Conn, logDir string) *logsWatcher {
-	return &logsWatcher{conn: conn, logDir: logDir, current: "server"}
+func newLogsWatcher(conn *websocket.Conn, logDir, file string) *logsWatcher {
+	if _, ok := logFiles[file]; !ok {
+		file = "server"
+	}
+	return &logsWatcher{conn: conn, logDir: logDir, current: file}
 }
 
 // LogsWS streams tabibu-server.log/tabibu-access.log to an admin over one
 // WebSocket connection, switchable via {"file": "server"|"access"}.
-// GET /v1/admin/logs/ws?token=<jwt>.
+// GET /v1/admin/metrics/logs/ws?token=<jwt>[&file=server|access] — file
+// picks the starting log (default server), so a client reconnecting while
+// on the access log gets that tail first rather than the server log's.
 //
 // Bypasses the standard admin middleware (which only reads the Authorization
 // header/cookie, not a query param) since a browser can't set headers on a
@@ -58,36 +66,20 @@ func newLogsWatcher(conn *websocket.Conn, logDir string) *logsWatcher {
 // the upgrade, so a rejected caller gets a clean HTTP error instead of
 // upgrade-then-close (mirrors pkg/notify/realtime.Handler).
 func (h *Handler) LogsWS(c *pine.Ctx) error {
-	tok := c.Query("token")
-	if tok == "" {
-		tok = strings.TrimPrefix(c.Header("Authorization"), "Bearer ")
-	}
-	if tok == "" {
-		return apierr.Error(c, apierr.CodeTokenRequired)
-	}
-	claims, err := auth.ParseToken(tok, h.jwtSecret)
-	if err != nil || claims.IsExtension() {
-		return apierr.Error(c, apierr.CodeInvalidToken)
-	}
-	if !claims.IsSuperAdmin {
-		ok, err := h.rbac.HasPrivilege(c.Context(), claims.RoleID, privileges.ViewLogs)
-		if err != nil {
-			return apierr.Error(c, apierr.CodeInternal, err)
-		}
-		if !ok {
-			return apierr.Error(c, apierr.CodeForbidden)
-		}
+	if err := h.authorizeWS(c, privileges.ViewLogs); err != nil {
+		return err
 	}
 
+	file := c.Query("file")
 	wsHandler := websocket.New(func(conn *websocket.Conn, _ *pine.Ctx) {
-		lw := newLogsWatcher(conn, h.logLocation)
+		lw := newLogsWatcher(conn, h.logLocation, file)
 		lw.sendInitialTail()
 
 		done := make(chan struct{})
 		go lw.readControlMessages(done)
 
 		_ = websocket.Watch(h.logLocation, done, lw.onFileChanged)
-	})
+	}, tokenAuthedWS)
 	return wsHandler(c)
 }
 
@@ -151,9 +143,16 @@ func (lw *logsWatcher) sendInitialTail() {
 	if info.Size() > int64(maxLogTailBytes) {
 		offset = info.Size() - int64(maxLogTailBytes)
 	}
-	data, newOffset, err := readFrom(path, offset)
+	data, newOffset, err := readFrom(path, offset, maxLogTailBytes)
 	if err != nil {
 		return
+	}
+	// Starting mid-file almost always lands mid-line; drop that fragment
+	// so the client never parses half a line as a whole one.
+	if offset > 0 {
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			data = data[i+1:]
+		}
 	}
 	lw.mu.Lock()
 	lw.offset = newOffset
@@ -163,29 +162,41 @@ func (lw *logsWatcher) sendInitialTail() {
 	}
 }
 
-// streamNewBytes sends whatever has been appended to the currently selected
-// file since the last read.
+// streamNewBytes sends everything appended to the currently selected file
+// since the last read, in frames of at most maxLogFrameBytes. A file that
+// shrank (truncated or rotated) is re-read from its start.
 func (lw *logsWatcher) streamNewBytes() {
 	lw.mu.Lock()
 	path := filepath.Join(lw.logDir, logFiles[lw.current])
 	offset := lw.offset
 	lw.mu.Unlock()
 
-	data, newOffset, err := readFrom(path, offset)
-	if err != nil || len(data) == 0 {
-		return
+	if info, err := os.Stat(path); err == nil && info.Size() < offset {
+		offset = 0
 	}
-	lw.mu.Lock()
-	lw.offset = newOffset
-	lw.mu.Unlock()
-	_ = lw.conn.Conn.WriteMessage(gorillaws.TextMessage, data)
+	for {
+		data, newOffset, err := readFrom(path, offset, maxLogFrameBytes)
+		if err != nil || len(data) == 0 {
+			return
+		}
+		offset = newOffset
+		lw.mu.Lock()
+		lw.offset = newOffset
+		lw.mu.Unlock()
+		if lw.conn.Conn.WriteMessage(gorillaws.TextMessage, data) != nil {
+			return
+		}
+		if len(data) < maxLogFrameBytes {
+			return
+		}
+	}
 }
 
-// readFrom opens path, seeks to offset, reads all available bytes, and
-// closes the file before returning — equivalent to Pine's own unexported
-// websocket.readFrom (websocket/file.go), reimplemented here since it isn't
-// exported.
-func readFrom(path string, offset int64) ([]byte, int64, error) {
+// readFrom opens path, seeks to offset and reads up to limit bytes (all of
+// them, not just one Read's worth — a single Read stops at its buffer size,
+// which left the viewer stuck on old lines), closing the file before
+// returning.
+func readFrom(path string, offset int64, limit int) ([]byte, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, offset, err
@@ -196,10 +207,9 @@ func readFrom(path string, offset int64) ([]byte, int64, error) {
 		return nil, offset, err
 	}
 
-	buf := make([]byte, 32*1024)
-	n, err := f.Read(buf)
-	if err != nil && err != io.EOF {
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit)))
+	if err != nil {
 		return nil, offset, err
 	}
-	return buf[:n], offset + int64(n), nil
+	return data, offset + int64(len(data)), nil
 }

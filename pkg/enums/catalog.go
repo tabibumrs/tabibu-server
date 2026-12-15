@@ -55,6 +55,10 @@ func Catalog() map[string][]string {
 		"form_status": {
 			string(FormStatusDraft), string(FormStatusSubmitted),
 		},
+		"job_status": {
+			string(JobStatusIdle), string(JobStatusRunning),
+			string(JobStatusFailed), string(JobStatusStopped),
+		},
 		"laterality": {
 			string(LateralityLeft), string(LateralityRight), string(LateralityBilateral),
 			string(LateralityMidline), string(LateralityNotApplicable),

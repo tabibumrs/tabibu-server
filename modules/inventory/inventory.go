@@ -7,6 +7,7 @@ import (
 	"github.com/BryanMwangi/pine/logger"
 	"github.com/tabibumrs/tabibu-server/middlewares"
 	module "github.com/tabibumrs/tabibu-server/modules"
+	"github.com/tabibumrs/tabibu-server/modules/files"
 	"github.com/tabibumrs/tabibu-server/modules/inventory/handlers"
 	"github.com/tabibumrs/tabibu-server/modules/inventory/messaging"
 	"github.com/tabibumrs/tabibu-server/modules/inventory/privileges"
@@ -18,16 +19,20 @@ import (
 
 type Service = repo.Repository
 
-// Deps is empty — inventory has no cross-module Service dependencies
-// (it used to depend on orders.Service; see create_dispense.go's own doc
-// comment for why that's no longer needed). orders depends on
-// inventory.Service now, not the reverse.
-type Deps struct{}
+// Deps — inventory's only cross-module dependency is files.Service, for
+// ?include=images on its catalog lists. (It used to depend on
+// orders.Service; see create_dispense.go's own doc comment for why that's
+// no longer needed — orders depends on inventory.Service now, not the
+// reverse.)
+type Deps struct {
+	Files files.Service
+}
 
 type Module struct {
 	repo.Repository
 	auth      module.AuthDeps
 	messaging *messaging.Manager
+	files     files.Service
 }
 
 var _ Service = (*Module)(nil)
@@ -38,6 +43,7 @@ func New(deps module.Deps, d Deps) *Module {
 		Repository: r,
 		auth:       deps.Auth,
 		messaging:  messaging.New(r, deps.Broker),
+		files:      d.Files,
 	}
 }
 
@@ -46,7 +52,7 @@ func (m *Module) Name() string { return "inventory" }
 func (m *Module) Service() Service { return m.Repository }
 
 func (m *Module) RegisterRoutes(v1 *pine.Group) {
-	h := handlers.New(m.Repository, m.messaging)
+	h := handlers.New(m.Repository, m.messaging, m.files)
 
 	write := v1.Group("/inventory", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
 	write.Post("/items", h.CreateInventoryItem)
@@ -69,7 +75,7 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 // under /v1/api/inventory for the CLI (API-key auth instead of JWT, no
 // privilege-group split: the API key itself is the authorization boundary).
 func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
-	h := handlers.New(m.Repository, m.messaging)
+	h := handlers.New(m.Repository, m.messaging, m.files)
 	g := v1api.Group("/inventory")
 	g.Post("/items", h.CreateInventoryItem)
 	g.Post("/items/:id/batches", h.CreateBatch)

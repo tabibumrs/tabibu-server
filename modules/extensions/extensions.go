@@ -98,7 +98,7 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 // The auto-update job runs every 6 hours and is a no-op in dev mode or when
 // RegistryURL is not configured.
 func (m *Module) RegisterJobs(r *pkgcron.Runner) {
-	r.Register(cron.AutoUpdateJob(m.Repository, cron.UpdaterConfig{
+	r.Register("Extension auto-update", cron.AutoUpdateJob(m.Repository, cron.UpdaterConfig{
 		RegistryURL:       m.cfg.RegistryURL,
 		RegistryPublicKey: m.cfg.RegistryPublicKey,
 		AutoUpdate:        m.cfg.AutoUpdate,

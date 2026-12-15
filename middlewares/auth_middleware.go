@@ -46,3 +46,20 @@ func CurrentUser(c *pine.Ctx) (auth.Claims, bool) {
 	claims, ok := c.Locals(claimsKey).(auth.Claims)
 	return claims, ok
 }
+
+// TokenFromQuery lets a route also take its bearer token as ?token= — for
+// requests a browser makes on its own, which can't carry an Authorization
+// header (an <img src>, a WebSocket handshake). Chain it before Authenticate;
+// an explicit header still wins.
+func TokenFromQuery() pine.Middleware {
+	return func(next pine.Handler) pine.Handler {
+		return func(c *pine.Ctx) error {
+			if c.Header("Authorization") == "" {
+				if t := c.Query("token"); t != "" {
+					c.Request.Header.Set("Authorization", "Bearer "+t)
+				}
+			}
+			return next(c)
+		}
+	}
+}

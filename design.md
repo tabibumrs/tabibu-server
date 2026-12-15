@@ -1562,17 +1562,22 @@ to (§6).
 | Endpoint                             | Owner                     | Lifetime                     | Carries                                                  |
 | ------------------------------------- | -------------------------- | ------------------------------ | ----------------------------------------------------------- |
 | `GET /v1/notifications/realtime/ws`  | `modules/notifications`   | Whole app session (one per login) | notifications, generic realtime updates, (reserved) audit-log pushes |
-| `GET /v1/admin/logs/ws`              | `modules/admin`           | Page-scoped (log viewer open)  | raw log-file bytes — not the `{type,data}` envelope below     |
+| `GET /v1/admin/metrics/ws`           | `modules/admin`           | Page-scoped (Resources dashboard open) | server-health `snapshot`/`tick`/`job` frames — `{type,data}`, but its own payloads |
+| `GET /v1/admin/metrics/logs/ws`      | `modules/admin`           | Page-scoped (log viewer open)  | raw log-file bytes — not the `{type,data}` envelope below     |
 
-They're deliberately separate connections, not one and not four — see the "Why not one /
-why not four" reasoning in `pkg/notify/realtime`'s own package doc comment (`hub.go`) before
-adding a third. In short: log-tailing is high-volume/single-purpose/page-scoped and Pine
+They're deliberately separate connections — see the "Why not one / why not four" reasoning
+in `pkg/notify/realtime`'s own package doc comment (`hub.go`). The metrics socket is the third,
+for the same reasons the logs one is separate: it's page-scoped (open only while an admin is
+looking at the Resources dashboard), privileged (`admin:system:view`), and its traffic is
+produced by a reference-counted sampler (`pkg/metrics.Live`) that only runs while at least one
+such socket is open — folding it into the app-wide realtime hub would keep that sampler, or
+its broadcasts, alive for every logged-in session. In short: log-tailing is high-volume/single-purpose/page-scoped and Pine
 already solves it for free; notifications/updates/audit-log are low-volume/structured/
 session-scoped and share one connection because they share identical delivery semantics — a
 `type` field on one envelope is enough, splitting them would only 3x the handshake/auth/
 registry bookkeeping for traffic that's already indistinguishable in shape.
 
-The frontend-facing counterpart of everything in this section is `tabibu/design.md` §15 —
+The frontend-facing counterpart of everything in this section is `tabibu/docs/architecture.md` (Realtime) —
 that doc covers the client's connection/auth/reconnect contract; this section covers how the
 server implements and how modules hook into it.
 
@@ -1888,9 +1893,26 @@ rows aren't individually restrictable. `EnvelopeType: TypeAuditLog` is the one t
 so far that overrides the default envelope type, so the client can tell an audit push apart
 from an ordinary `update` on the wire.
 
+### Admin metrics streaming
+
+`GET /v1/admin/metrics/ws` (`admin:system:view`, same manual `?token=` auth as the logs socket
+below — `handlers.authorizeWS`) streams the server's health for the admin Resources dashboard:
+
+- **`snapshot`** once on connect — host CPU/RAM/disk (`pkg/metrics/host.go`, gopsutil; never
+  registered on the public `/metrics`), process stats, database pool + query p95, HTTP rate /
+  error % / p95, the slowest routes and tables, ~10 minutes of `history`, and every background
+  job's `JobState`.
+- **`tick`** every 1 s — the same figures without history/jobs (slow lists once a minute; DB ping every 10 s). Requests/min, error % and p95 are rolling 1-minute figures so they don't jitter at 1 s. Every 10th tick also carries `point`, the chart-history point it recorded (history stays 60 × 10 s ≈ 10 min).
+- **`job`** whenever a cron job starts or finishes — one `JobState` (`pkg/cron/jobs.go`; status
+  is `enums.JobStatus`, listed in `/v1/enums` as `job_status`).
+
+Job state lives in memory only (backup outcomes are already persisted in `backup_records`), so
+it resets on restart. `/metrics` itself stays public for Prometheus unless `[metrics] token` is
+set, in which case it requires `Authorization: Bearer <token>`.
+
 ### Admin log streaming — a different protocol, on purpose
 
-`GET /v1/admin/logs/ws` streams the server's own log files (`tabibu-server.log` — Pine's
+`GET /v1/admin/metrics/logs/ws` streams the server's own log files (`tabibu-server.log` — Pine's
 unstructured logger; `tabibu-access.log` — `pkg/logging`'s structured JSON request log, both
 under `cfg.Server.LogLocation`). This is **not** the `{type,data}` envelope above — frames here
 are raw log bytes, because the two things this endpoint streams (a file's tail, then appended
@@ -1928,7 +1950,7 @@ the extension module's `ProxyUI`/`LogsWS` (§20), which face the identical const
 | Generic broadcast (`RegisterBroadcastTopics`), multi-topic/multi-privilege, per-record ACL | Done — `modules/patients` is the one real producer so far |
 | Admin log streaming, switchable single connection                     | Done                                                                |
 | Audit-log push                                                        | Topic registered (`modules/admin`) — no `pkg/audit` writer publishes to it yet |
-| Frontend data-handling layer (connect/parse/hold, `subscribeToUpdates`) | Done — `tabibu/store/notifications-store.ts`, see `tabibu/design.md` §15 |
+| Frontend data-handling layer (connect/parse/hold, `subscribeToUpdates`) | Done — `tabibu/store/notifications-store.ts`, see `tabibu/docs/architecture.md` (Realtime) |
 | Frontend screen rendering (toasts, live-patched lists, navigation)     | **Not started** — deliberately out of scope so far                  |
 | Other modules publishing their own `RegisterBroadcastTopics` updates  | Not started — `patients.updates` and `audit.logged` are the only registered topics today |
 

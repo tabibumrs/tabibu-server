@@ -84,6 +84,16 @@ func (m *Module) RegisterRoutes(v1 *pine.Group) {
 	providersWrite := v1.Group("/providers", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
 	providersWrite.Delete("/:id", h.RemoveEncounterProvider)
 
+	apptWrite := v1.Group("/appointments", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Write))
+	apptWrite.Post("/", h.CreateAppointment)
+	apptWrite.Put("/:id", h.UpdateAppointment)
+	apptWrite.Delete("/:id", h.VoidAppointment)
+	apptWrite.Post("/:id/check-in", h.CheckInAppointment)
+
+	apptRead := v1.Group("/appointments", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
+	apptRead.Get("/", h.ListAppointments) // ?from=&to=/?department_id=/?status=/?include=patient
+	apptRead.Get("/:id", h.GetAppointment)
+
 	patientsRead := v1.Group("/patients", m.auth.Middleware, middlewares.RequirePrivilege(m.auth.RBAC, privileges.Read))
 	patientsRead.Get("/:id/diagnoses", h.ListPatientDiagnoses)
 }
@@ -99,6 +109,14 @@ func (m *Module) RegisterAPIRoutes(v1api *pine.Group) {
 	v.Get("/:id", h.GetVisit)
 	v.Put("/:id", h.UpdateVisit)
 	v.Delete("/:id", h.VoidVisit)
+
+	a := v1api.Group("/appointments")
+	a.Get("/", h.ListAppointments)
+	a.Post("/", h.CreateAppointment)
+	a.Get("/:id", h.GetAppointment)
+	a.Put("/:id", h.UpdateAppointment)
+	a.Delete("/:id", h.VoidAppointment)
+	a.Post("/:id/check-in", h.CheckInAppointment)
 
 	e := v1api.Group("/encounters")
 	e.Get("/", h.ListEncounters)

@@ -30,6 +30,7 @@ type Config struct {
 	Extension     ExtensionConfig `mapstructure:"extensions"`
 	Concepts      ConceptsConfig  `mapstructure:"concepts"`
 	Backup        BackupConfig    `mapstructure:"backup"`
+	Metrics       MetricsConfig   `mapstructure:"metrics"`
 	Version       string          `mapstructure:"version"`
 	// ConfigFilePath is the toml file Load() actually read (or would have
 	// read, if the auto-discovery path found one), not read from the file
@@ -139,6 +140,15 @@ type ConceptsConfig struct {
 	APIKey     string `mapstructure:"api_key"`
 }
 
+// MetricsConfig guards the Prometheus /metrics endpoint. Token empty (the
+// default) keeps /metrics public, as before; set it and /metrics requires
+// "Authorization: Bearer <token>" — what a Prometheus scrape config's
+// authorization.credentials sends. Host CPU/RAM/disk are never on /metrics
+// either way; they're only on the admin metrics socket.
+type MetricsConfig struct {
+	Token string `mapstructure:"token"`
+}
+
 // BackupConfig holds settings for the admin module's two opt-in cron jobs —
 // Postgres DB backups (via PgDumpPath) and log cleanup/rotation-to-backup.
 // Both are disabled by default and share Dir/RetentionDays/PgDumpPath.
@@ -238,6 +248,7 @@ func Load(cfgFile string, dev bool) *Config {
 		"extensions.registry_url":                  "REGISTRY_URL",
 		"extensions.registry_public_key":           "REGISTRY_PUBLIC_KEY",
 		"concepts.api_key":                         "CONCEPT_GATEWAY_API_KEY",
+		"metrics.token":                            "METRICS_TOKEN",
 	})
 
 	// ── Defaults ─────────────────────────────────────────────────────────────
@@ -273,6 +284,7 @@ func Load(cfgFile string, dev bool) *Config {
 	v.SetDefault("extensions.auto_update", true)
 	v.SetDefault("concepts.base_url", "")
 	v.SetDefault("concepts.hospital_id", "")
+	v.SetDefault("metrics.token", "")
 	v.SetDefault("backup.dir", "backup")
 	v.SetDefault("backup.retention_days", 30)
 	v.SetDefault("backup.pg_dump_path", "pg_dump")

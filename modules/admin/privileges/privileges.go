@@ -12,6 +12,7 @@ const (
 	ViewLogs             = "admin:logs:view"
 	ViewAuditLogs        = "admin:audit:view"
 	ManageInstallation   = "admin:installation:manage"
+	ViewSystem           = "admin:system:view"
 )
 
 func init() {
@@ -25,5 +26,6 @@ func init() {
 		pkg.Info{Privilege: ViewLogs, Description: "Stream the server's own log files over WebSocket", Module: "admin"},
 		pkg.Info{Privilege: ViewAuditLogs, Description: "Receive realtime audit-log broadcasts", Module: "admin"},
 		pkg.Info{Privilege: ManageInstallation, Description: "Edit facility identity details (name, location, currency, country)", Module: "admin"},
+		pkg.Info{Privilege: ViewSystem, Description: "View server health — host and process metrics, database pool, background jobs", Module: "admin"},
 	)
 }

@@ -146,6 +146,10 @@ type ListOrdersFilters struct {
 	HasDrugOrder  *bool
 }
 
+var ListOrdersIncludeOptions = []listquery.IncludeOption{
+	{Name: "patient", Label: "The order's patient, with core demographics"},
+}
+
 var ListOrdersFilterOptions = []listquery.FilterOption{
 	{Field: "query", Type: listquery.FieldTypeString, Label: "Search by order number, instructions, or service name"},
 	{Field: "patient_id", Type: listquery.FieldTypeUUID, Label: "Filter by patient id"},

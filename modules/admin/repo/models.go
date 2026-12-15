@@ -14,6 +14,7 @@ type UserWithPerson struct {
 	GivenName  string  `json:"given_name" gorm:"column:given_name"`
 	FamilyName string  `json:"family_name" gorm:"column:family_name"`
 	Email      *string `json:"email,omitempty" gorm:"column:email"`
+	PhotoURL   *string `json:"photo_url,omitempty" gorm:"column:photo_url"`
 }
 
 // ListUsersFilters is ListUsers' filter set — kept next to the sibling

@@ -42,6 +42,9 @@ func (h *Handler) ListInventoryItems(c *pine.Ctx) error {
 	if err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}
+	if err := includeImages(h, c, &page, "inventory_items", func(r models.InventoryItem) string { return r.ID }); err != nil {
+		return h.Error(c, apierr.CodeInternal, err)
+	}
 	return c.JSON(page)
 }
 
@@ -65,6 +68,9 @@ func (h *Handler) ListOrderables(c *pine.Ctx) error {
 	}
 	page, err := h.repo.ListOrderables(c.Context(), filters, p)
 	if err != nil {
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+	if err := includeImages(h, c, &page, "orderables", func(r models.Orderable) string { return strconv.FormatInt(r.ID, 10) }); err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.JSON(page)
@@ -94,6 +100,9 @@ func (h *Handler) ListDrugs(c *pine.Ctx) error {
 	}
 	page, err := h.repo.ListDrugs(c.Context(), filters, p)
 	if err != nil {
+		return h.Error(c, apierr.CodeInternal, err)
+	}
+	if err := includeImages(h, c, &page, "drugs", func(r models.Drug) string { return r.ID }); err != nil {
 		return h.Error(c, apierr.CodeInternal, err)
 	}
 	return c.JSON(page)

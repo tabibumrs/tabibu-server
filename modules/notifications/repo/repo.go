@@ -7,6 +7,7 @@ import (
 
 	"github.com/tabibumrs/tabibu-server/db"
 	"github.com/tabibumrs/tabibu-server/modules/notifications/models"
+	"github.com/tabibumrs/tabibu-server/pkg/listquery"
 )
 
 // Repository is the single source of truth for all notification DB operations.
@@ -18,6 +19,14 @@ type Repository interface {
 	GetPushTokensByPersonID(ctx context.Context, personID string) ([]models.PushNotificationData, error)
 	UpsertPushToken(ctx context.Context, data models.PushNotificationData) error
 	GetEscalationCandidates(ctx context.Context, threshold time.Duration) ([]EscalationCandidate, error)
+
+	// ListInbox is one person's notifications, newest first.
+	ListInbox(ctx context.Context, personID string, unreadOnly bool, notificationType string, p listquery.Params) (listquery.Page[models.InboxItem], error)
+	CountUnread(ctx context.Context, personID string) (int64, error)
+	// MarkRead marks one of personID's own targets read; false when it
+	// isn't theirs (or doesn't exist).
+	MarkRead(ctx context.Context, personID, targetID string) (bool, error)
+	MarkAllRead(ctx context.Context, personID string) (int64, error)
 }
 
 // EscalationCandidate is one unread notification target whose push/SMS delivery

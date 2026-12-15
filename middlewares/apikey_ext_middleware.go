@@ -4,9 +4,9 @@ import (
 	"strings"
 
 	"github.com/BryanMwangi/pine"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/tabibumrs/tabibu-server/pkg/apierr"
 	"github.com/tabibumrs/tabibu-server/pkg/auth"
-	"github.com/golang-jwt/jwt/v5"
 )
 
 // AuthenticateExtAPIKey validates a per-spawn extension API key (revoked on
