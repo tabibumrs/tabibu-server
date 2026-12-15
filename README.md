@@ -2,6 +2,9 @@
 
 The main Go backend for the Tabibu healthcare platform.
 
+Starting with a new server? Follow the [fresh installation guide](docs/fresh-install.md)
+to set up the database, start the server, and create your first admin account.
+
 ---
 
 ## Requirements
@@ -18,7 +21,7 @@ For local development, Docker is the fastest way to run the external services:
 docker run -d --name pg -p 5432:5432 \
   -e POSTGRES_PASSWORD=postgres \
   -e POSTGRES_DB=tabibu \
-  postgres:16
+  postgres:18
 
 # MinIO (only needed when using minio storage)
 docker run -d --name minio -p 9000:9000 \
